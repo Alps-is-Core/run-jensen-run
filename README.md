@@ -2,7 +2,7 @@
 
 An endless runner in your browser. Jensen sprints through data centers grabbing GPUs. Trump, Elon and Ace run beside him. **Liz** (sheriff hat, tutu, giant gavel) and **The Boss** (whistle, stopwatch) chase him. If they catch him, Liz bonks him with the gavel.
 
-**Play: https://ralpberry-labs.github.io/run-jensen-run/**
+**Play: https://alps-is-core.github.io/run-jensen-run/**
 
 > Unofficial fan parody. Not affiliated with or endorsed by NVIDIA or anyone depicted.
 
