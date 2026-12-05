@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { World, HALF, LANE, CABLE_Y, ZIP_Y } from './world.js?v=1796446395';
-import { makeCast } from './cast.js?v=1796446395';
-import { Sfx } from './audio.js?v=1796446395';
-import { Fx } from './fx.js?v=1796446395';
-import * as Meta from './meta.js?v=1796446395';
+import { World, HALF, LANE, CABLE_Y, ZIP_Y } from './world.js?v=1796446996';
+import { makeCast } from './cast.js?v=1796446996';
+import { Sfx } from './audio.js?v=1796446996';
+import { Fx } from './fx.js?v=1796446996';
+import * as Meta from './meta.js?v=1796446996';
 
 const qs = new URLSearchParams(location.search);
 let BOT = qs.has('bot');
@@ -264,8 +264,8 @@ function childFor(side) { return G.seg.children?.find((c) => c.side === side); }
 // At the corner opening a swipe turns you on the spot. Swipe toward the turn a
 // moment too early and you smack the wall: a stumble, so Liz closes in. Swiping
 // into a wall from an edge lane anywhere does the same.
-const OPEN_GRACE = 5;     // metres before the opening that still count as the corner (forgiving)
-const EARLY = 6;          // metres before that where a turn swipe hits the wall
+const OPEN_GRACE = 12;    // metres before the opening that still count as the corner (very forgiving)
+const EARLY = 4;          // metres before that where a turn swipe hits the wall
 function steer(side) {
   if (G.state !== 'play') return;
   if (G.tutWait && G.tutWait !== 'turn' && G.tutWait !== 'lane') return;
