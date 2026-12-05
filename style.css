@@ -260,3 +260,11 @@ kbd { display: inline-block; border: 1px solid rgba(255,255,255,.4); border-radi
 }
 @media (hover: none) { .controls span:not(.touch) { display: none; } }
 @media (hover: hover) { .controls .touch { display: none; } }
+
+/* share-to-X: big, white, impossible to miss */
+.xshare { display: flex; align-items: center; justify-content: center; gap: 10px; width: min(340px, 100%); margin: 0 auto 8px; padding: 13px 18px;
+  background: #fff; color: #000; border: 0; border-radius: 999px; font: inherit; font-size: 18px; font-weight: 900; letter-spacing: .02em; cursor: pointer;
+  box-shadow: 0 5px 0 #8a8f94, 0 0 26px rgba(255,255,255,.35); animation: xpulse 1.8s ease-in-out infinite; }
+.xshare svg { width: 20px; height: 20px; flex: none; }
+.xshare:active { transform: translateY(4px); box-shadow: 0 1px 0 #8a8f94; }
+@keyframes xpulse { 50% { transform: scale(1.04); box-shadow: 0 5px 0 #8a8f94, 0 0 40px rgba(255,255,255,.6); } }

@@ -1095,11 +1095,17 @@ $('quit').addEventListener('click', toMenu);
 $('pauseBtn').addEventListener('click', () => setPaused(true));
 $('reviveYes').addEventListener('click', revive);
 $('reviveNo').addEventListener('click', declineRevive);
+const shareText = () => G.state === 'won'
+  ? `I beat Level ${G.level.n} of Run Jensen Run with ${score().toLocaleString()} points and ${G.gpus} GPUs, and Liz never caught me. 🏃‍♂️💚 Beat that:`
+  : `I scored ${score().toLocaleString()} in Run Jensen Run: ${Math.floor(G.D).toLocaleString()} m and ${G.gpus} GPUs${G.cut?.type === 'caught' ? ` before ${G.catcher === 'boss' ? 'The Boss' : 'Liz'} got me` : ''}. 🏃‍♂️💚 Beat that:`;
+for (const id of ['xShare', 'winX']) $(id).addEventListener('click', () => {
+  const url = location.origin + location.pathname;
+  window.open(`https://x.com/intent/post?text=${encodeURIComponent(shareText())}&url=${encodeURIComponent(url)}`, '_blank', 'noopener');
+  count('xshares');
+});
 for (const id of ['share', 'winShare']) $(id).addEventListener('click', async () => {
   const url = location.origin + location.pathname;
-  const text = G.state === 'won'
-    ? `I beat Level ${G.level.n} of Run Jensen Run with ${G.gpus} GPUs and Liz never caught me. 🏃‍♂️💚`
-    : `I ran ${Math.floor(G.D)} m and grabbed ${G.gpus} GPUs in Run Jensen Run before Liz got me. 🏃‍♂️💚`;
+  const text = shareText();
   try {
     if (navigator.share) await navigator.share({ title: 'Run Jensen Run', text, url });
     else { await navigator.clipboard.writeText(`${text} ${url}`); $(id).textContent = 'Copied!'; }
