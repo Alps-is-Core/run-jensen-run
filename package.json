@@ -1,0 +1,7 @@
+{
+  "name": "run-jensen-run",
+  "private": true,
+  "license": "MIT",
+  "scripts": { "build": "sh tools/build.sh" },
+  "devDependencies": { "esbuild": "0.24.2", "three": "0.170.0" }
+}

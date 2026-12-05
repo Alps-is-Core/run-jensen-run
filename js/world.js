@@ -1,7 +1,7 @@
 // Endless data-center track: straight segments that end in a left, right or
 // T junction. Each segment is built once into a few merged meshes.
 import * as THREE from 'three';
-import { Builder, MAT, canvasTex } from './builder.js?v=1796446996';
+import { Builder, MAT, canvasTex } from './builder.js';
 
 export const W = 7, HALF = 3.5, LANE = 2.1;
 export const CABLE_Y = 5.3;   // zipline cable height

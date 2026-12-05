@@ -13,9 +13,8 @@
 <meta property="og:image" content="https://alps-is-core.github.io/run-jensen-run/art/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏃</text></svg>">
-<link rel="stylesheet" href="style.css?v=1796446996">
-<link rel="modulepreload" href="vendor/three.module.min.js">
-<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+<link rel="stylesheet" href="style.css?v=1796447407">
+<link rel="modulepreload" href="game.min.js?v=1796447407">
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -93,7 +92,7 @@
 
 <div id="revive" class="overlay" hidden>
   <div class="card small saveme">
-    <div id="reviveRing" class="ring"><img src="assets/fronts/jensen.webp" alt=""></div>
+    <div id="reviveRing" class="ring"><img data-src="assets/fronts/jensen.webp" alt=""></div>
     <h2>SAVE ME!</h2>
     <button id="reviveYes" class="big gem">SAVE ME 💎 <b id="reviveCost">1</b></button>
     <p class="tag">You have 💎 <span id="reviveBank"></span></p>
@@ -104,7 +103,7 @@
 <div id="over" class="overlay" hidden>
   <div class="card results">
     <div class="rscroll">
-    <img id="overArt" class="over-art" src="assets/fronts/liz.webp" alt="">
+    <img id="overArt" class="over-art" alt="">
     <h2 id="overTitle"></h2>
     <p id="overSub" class="tag"></p>
     <div id="newBest" class="newbest" hidden>NEW HIGH SCORE!</div>
@@ -127,7 +126,7 @@
 
 <div id="win" class="overlay" hidden>
   <div class="card">
-    <img class="scene" src="assets/scenes/win.webp" alt="" onerror="this.onerror=null;this.className='over-art';this.src='assets/fronts/jensen.webp'">
+    <img id="winScene" class="scene" alt="" onerror="this.onerror=null;this.className='over-art';this.src='assets/fronts/jensen.webp'">
     <h2 id="winTitle"></h2>
     <p id="winSub" class="tag"></p>
     <div id="winStars" class="stars"></div>
@@ -139,6 +138,6 @@
 </div>
 
 <div id="loading"><b>RUN JENSEN RUN</b><div class="lb"><s id="loadBar"></s></div></div>
-<script type="module" src="js/main.js?v=1796446996"></script>
+<script type="module" src="game.min.js?v=1796447407"></script>
 </body>
 </html>

@@ -17,6 +17,7 @@ An endless runner in your browser. Jensen sprints through data centers grabbing 
 | Pause / sound | P, M | buttons |
 
 - Hit one obstacle and you stumble, and the chaser closes in. Hit another before they fall back and you're caught.
+- Bumping a wall (a swipe with no turn there) never ends the run: it just brings the chaser closer.
 - Miss a turn or fall into a gap and the run is over.
 - Power-ups: 🧥 leather jacket (smash through everything), 🚀 Elon's rocket (fly), 🤝 Trump's deal (2x GPUs), 🧲 CUDA magnet, 🎁 mystery chip.
 
@@ -38,7 +39,8 @@ An endless runner in your browser. Jensen sprints through data centers grabbing 
 
 ## Why it's fast
 
-- No build step, no framework. Plain ES modules and one vendored copy of [three.js](https://threejs.org) (r170).
+- No framework. The ES modules in `js/` and [three.js](https://threejs.org) (r170) are bundled by esbuild into one minified file, `game.min.js` (about 150 KB gzipped), so the page needs one script request.
+- Only one running frame per character blocks loading. Every other frame streams in during play.
 - Each track segment is merged into three meshes (floor, solids, glowing lights), so a whole corridor is a handful of draw calls.
 - GPUs are one instanced mesh per segment. Characters are sprites. Particles come from one fixed pool. All sounds are synthesized with WebAudio, so there are no audio files.
 - Resolution drops on its own if the frame rate dips.
@@ -46,8 +48,12 @@ An endless runner in your browser. Jensen sprints through data centers grabbing 
 ## Run it locally
 
 ```bash
+npm install
+npm run build
 python3 -m http.server 8744
 ```
+
+Run `npm run build` again after any change in `js/`; it rewrites `game.min.js` and the cache stamps in `index.html`.
 
 Then open http://localhost:8744. Add `?mute` for silence and `?bot` for autopilot.
 

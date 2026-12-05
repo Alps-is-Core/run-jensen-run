@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { World, HALF, LANE, CABLE_Y, ZIP_Y } from './world.js?v=1796446996';
-import { makeCast } from './cast.js?v=1796446996';
-import { Sfx } from './audio.js?v=1796446996';
-import { Fx } from './fx.js?v=1796446996';
-import * as Meta from './meta.js?v=1796446996';
+import { World, HALF, LANE, CABLE_Y, ZIP_Y } from './world.js';
+import { makeCast } from './cast.js';
+import { Sfx } from './audio.js';
+import { Fx } from './fx.js';
+import * as Meta from './meta.js';
 
 const qs = new URLSearchParams(location.search);
 let BOT = qs.has('bot');
@@ -279,10 +279,15 @@ function steer(side) {
   G.lane += dir; sfx.lane();
 }
 function bumpWall(dir) {
-  if (G.tut) { G.bumpX = dir * 0.35; return; }
-  if (G.pw.jacket > 0 || G.pw.rocket > 0 || G.headUntil > G.D) { G.bumpX = dir * 0.35; sfx.lane(); return; }
+  // a wall bump never ends the run: it only brings the chaser closer
+  if (G.zip || G.tut || G.pw.jacket > 0 || G.pw.rocket > 0 || G.headUntil > G.D) { G.bumpX = dir * 0.35; sfx.lane(); return; }
   G.bumpX = dir * 0.9;      // jolt toward the wall, then spring back
-  stumble();
+  G.stats.stumbles++;
+  G.combo = 0; G.mult = 1;
+  G.stumbleT = Math.max(G.stumbleT, 5); G.slowT = 0.8; G.shake = 0.35; G.introT = 0; G.stumbleAnim = 0.35;
+  sfx.hit(); vib(40);
+  fx.burst(jPos.x + dir * 0.6, 1.6, jPos.z, 5, { tex: 'star', color: '#ffd84a', speed: 2, up: 2, life: 0.6, size: 0.3, g: -6 });
+  if (Math.random() < 0.5) chaserLine();
 }
 function doTurn(child) {
   const seg = G.seg;
@@ -418,6 +423,7 @@ function die(reason) {
     G.state = 'revive'; G.pending = reason; G.reviveT = 5;
     ui.reviveCost.textContent = reviveCost().toLocaleString();
     ui.reviveBank.textContent = save.gems.toLocaleString();
+    const ri = ui.reviveRing.querySelector('img'); if (!ri.src) ri.src = ri.dataset.src;
     ui.revive.hidden = false;
     return;
   }
@@ -605,11 +611,13 @@ function updatePlay(dt) {
     if (!pw.taken && Math.abs(pw.s - G.s) < 1.1 && Math.abs(pw.x - G.x) < 1.2 && Math.abs((pw.y0 ?? 1.2) - 1.2 - G.y) < 1.6) { world.point(seg, pw.s, pw.x, tmp); power(pw, tmp.x, tmp.z); }
   }
 
-  // chasers: close at the start and after a stumble, far away otherwise
-  let gapT = 40;
-  if (G.introT > 0) { G.introT -= dt; gapT = 4.6 + (3 - G.introT) * 6; }
+  // chasers: always on screen, head and shoulders peeking at the bottom of the frame;
+  // right on Jensen's heels (whole body in view) at the start and after a stumble
+  const PEEK = 4.0;
+  let gapT = PEEK;
+  if (G.introT > 0) { G.introT -= dt; gapT = 2.4 + (3 - G.introT) / 3 * (PEEK - 2.4); }
   if (G.zip || head) gapT = 40;
-  if (G.stumbleT > 0) { G.stumbleT -= dt; gapT = 4.4 + (1 - G.stumbleT / 7) * 10; }
+  if (G.stumbleT > 0) { G.stumbleT -= dt; gapT = 2.0 + Math.max(0, 1 - G.stumbleT / 5) * (PEEK - 2.0); }
   G.bossGap += (gapT - G.bossGap) * Math.min(1, dt * (gapT < G.bossGap ? 6 : 1.2));
   if (G.stumbleT <= 0 && G.level.chasers.length > 1) G.catcher = G.D % 600 < 300 ? 'liz' : 'boss';
 
@@ -655,7 +663,7 @@ function place(ch, delay, off, dt, mode) {
   ch.pose(mode ?? (e.y > 0.25 ? 'jump' : 'run'), G.ph - delay * 0.85, G.t);
 }
 
-let aceOff = 2.4;
+let aceOff = 2.4, chaseOff = 1.15;
 function updateCast(dt) {
   const t = G.t;
   if (G.state === 'menu') {
@@ -702,9 +710,11 @@ function updateCast(dt) {
   }
   const show = G.bossGap < 24;
   const both = G.level.chasers.length > 1;
-  for (const [ch, name, off] of [[liz, 'liz', both ? -0.9 : 0], [boss, 'boss', both ? 0.9 : 0]]) {
+  // never straight behind Jensen (she'd hide him): one step to the side, toward the middle
+  chaseOff += ((G.x > 0.3 ? -1.15 : 1.15) - chaseOff) * lerpK(3, dt);
+  for (const [ch, name, off] of [[liz, 'liz', both ? -1.25 : chaseOff], [boss, 'boss', both ? 1.25 : chaseOff]]) {
     ch.root.visible = show && G.level.chasers.includes(name);
-    if (ch.root.visible) place(ch, G.bossGap + (name === G.catcher ? 0 : 1.2), off, dt, 'gavel');
+    if (ch.root.visible) place(ch, G.bossGap + (name === G.catcher ? 0 : 0.6), off, dt, 'gavel');
   }
 }
 
@@ -787,7 +797,7 @@ function hud() {
   if (!['play', 'cut', 'revive'].includes(G.state)) return;
   const pw = Object.entries(G.pw).filter(([, v]) => v > 0).map(([k, v]) => `${k}:${Math.ceil(v * 4)}`).join(',');
   const heads = G.headOffer > 0 && G.state === 'play';
-  const key = `${score()}|${G.gpus}|${Math.floor(G.D)}|${pw}|${G.bossGap < 10}|${G.mult}|${G.combo}|${G.catcher}|${Math.round(G.meter * 40)}|${G.meterFull}|${heads}`;
+  const key = `${score()}|${G.gpus}|${Math.floor(G.D)}|${pw}|${G.stumbleT > 0}|${G.mult}|${G.combo}|${G.catcher}|${Math.round(G.meter * 40)}|${G.meterFull}|${heads}`;
   if (key === lastHud) return;
   lastHud = key;
   ui.score.textContent = score().toLocaleString();
@@ -805,7 +815,7 @@ function hud() {
   if (G.level.n) ui.levelFill.style.width = `${Math.min(100, (G.D / G.level.goal) * 100)}%`;
   ui.powers.innerHTML = Object.entries(G.pw).filter(([, v]) => v > 0 && !(G.headUntil > G.D)).map(([k, v]) =>
     `<span class="chip"><i>${Meta.UPGRADES[k].icon}</i><s style="--p:${v / Meta.duration(save, k)}"></s></span>`).join('');
-  ui.warn.classList.toggle('show', G.bossGap < 10 && G.state === 'play');
+  ui.warn.classList.toggle('show', G.stumbleT > 0 && G.state === 'play');
   ui.warn.textContent = `⚠ ${G.catcher === 'liz' ? 'LIZ' : 'THE BOSS'} IS RIGHT BEHIND YOU`;
 }
 
@@ -892,6 +902,7 @@ function countUp(el, to) {
 
 function levelWon() {
   G.state = 'won';
+  const ws = $('winScene'); if (!ws.getAttribute('src')) ws.src = 'assets/scenes/win.webp';
   ui.toast.classList.remove('show'); sayTimer = 0;
   const L = G.level;
   const gotGpus = G.gpus >= L.gpuGoal, clean = G.stats.stumbles === 0;

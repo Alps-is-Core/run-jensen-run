@@ -1,7 +1,7 @@
 // The six characters as camera-facing sprites drawn with ChatGPT.
 // Each has: root (Object3D), pose(mode, phase, t), setFx(kind, t), has(frame).
 import * as THREE from 'three';
-import { Builder, MAT, canvasTex } from './builder.js?v=1796446996';
+import { Builder, MAT, canvasTex } from './builder.js';
 
 const CORE = ['runA', 'runB', 'jump', 'slide'];
 const EXTRA = {
@@ -21,6 +21,7 @@ const HEIGHT = { jensen: 2.2, trump: 2.0, elon: 2.05, ace: 1.95, liz: 2.45, boss
 const REL = { hangA: 1.18, hangB: 1.1, front: 1, cheer: 1.08, shock: 1, facepalm: 1, dizzy: 0.62, stumble: 0.95, fall: 1.02, windup: 1.3, bonk: 1.05, laugh: 1, gotcha: 1.08 };
 // if a frame is missing, use the next one that exists
 const FALLBACK = {
+  jump: ['runA'], slide: ['runA'], runB: ['runA'],
   hangA: ['jump'], hangB: ['hangA', 'jump'],
   cheer: ['front', 'jump'], shock: ['front', 'runA'], facepalm: ['front', 'runA'], dizzy: ['jump'], stumble: ['jump'],
   fall: ['jump'], windup: ['front', 'runA'], bonk: ['front', 'runA'], laugh: ['front', 'runA'], gotcha: ['front', 'runA'], front: ['runA'],
@@ -61,22 +62,27 @@ function makeShield() {
     new THREE.MeshBasicMaterial({ color: '#76b900', transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
 }
 
-async function spriteChar(name, scene) {
+async function spriteChar(name, scene, later) {
   const H = HEIGHT[name];
-  const core = await Promise.all(CORE.map((f) => load(`assets/sprites/${name}-${f}.webp`)));
-  const extra = await Promise.all([
-    ...EXTRA[name].map((f) => load(`assets/anim/${name}-${f}.webp`).then((t) => [f, t], () => null)),
-    load(`assets/fronts/${name}.webp`).then((t) => ['front', t], () => null),
-    ...(name === 'liz' || name === 'boss' ? [] : HANG.map((f) => load(`assets/sprites/${name}-${f}.webp`).then((t) => [f, t], () => null))),
-  ]);
-  const baseH = core[0].image.height;
+  // Only the first running frame blocks loading. The second running frame is the first
+  // one mirrored (except Liz, whose gavel must stay in one hand), and everything else
+  // streams in the background while the menu is up; missing frames fall back meanwhile.
+  const runA = await load(`assets/sprites/${name}-runA.webp`);
+  const baseH = runA.image.height;
   const frames = {};
   const add = (f, t, h) => {
     t.colorSpace = THREE.SRGBColorSpace;
     frames[f] = { mat: new THREE.SpriteMaterial({ map: t, transparent: true, alphaTest: 0.08 }), w: h * t.image.width / t.image.height, h };
   };
-  CORE.forEach((f, i) => add(f, core[i], H * core[i].image.height / baseH));
-  for (const e of extra) if (e) add(e[0], e[1], H * (REL[e[0]] ?? 1));
+  add('runA', runA, H);
+  frames.runB = { ...frames.runA, flip: true };
+  const core = name === 'liz' ? ['runB', 'jump', 'slide'] : ['jump', 'slide'];
+  later.hi.push(...core.map((f) => () => load(`assets/sprites/${name}-${f}.webp`).then((t) => add(f, t, H * t.image.height / baseH), () => {})));
+  later.lo.push(
+    () => load(`assets/fronts/${name}.webp`).then((t) => add('front', t, H * (REL.front ?? 1)), () => {}),
+    ...(name === 'liz' || name === 'boss' ? [] : HANG.map((f) => () => load(`assets/sprites/${name}-${f}.webp`).then((t) => add(f, t, H * (REL[f] ?? 1)), () => {}))),
+    ...EXTRA[name].map((f) => () => load(`assets/anim/${name}-${f}.webp`).then((t) => add(f, t, H * (REL[f] ?? 1)), () => {})),
+  );
   const resolve = (f) => {
     if (frames[f]) return f;
     for (const alt of FALLBACK[f] ?? []) if (frames[alt]) return alt;
@@ -126,11 +132,11 @@ async function spriteChar(name, scene) {
         const k = SWING[name] ?? 0;
         sprite.material.rotation = Math.sin(t * 2.1 + k) * 0.085 + Math.sin(t * 3.7 + k * 2) * 0.015;
         sprite.position.y = fr.h * 0.97 + Math.sin(t * 4.2 + k) * 0.025;
-        sprite.scale.set(fr.w, fr.h, 1);
+        sprite.scale.set(fr.w * (fr.flip ? -1 : 1), fr.h, 1);
       } else {
         sprite.center.set(0.5, 0.02);
         sprite.position.y = bob + (mode === 'ride' ? 0.3 : 0);
-        sprite.scale.set(fr.w * (2 - squash), fr.h * squash, 1);
+        sprite.scale.set(fr.w * (2 - squash) * (fr.flip ? -1 : 1), fr.h * squash, 1);
       }
       const p = root.position;
       shadow.position.set(p.x, 0.03, p.z);
@@ -148,6 +154,12 @@ async function spriteChar(name, scene) {
 
 export async function makeCast(scene, onProgress) {
   let done = 0;
-  const list = await Promise.all(NAMES.map((n) => spriteChar(n, scene).then((c) => { onProgress?.(++done / NAMES.length); return c; })));
+  const later = { hi: [], lo: [] };
+  const list = await Promise.all(NAMES.map((n) => spriteChar(n, scene, later).then((c) => { onProgress?.(++done / NAMES.length); return c; })));
+  // stream the rest: run frames first, then portraits, rope and cutscene frames
+  const queue = [...later.hi, ...later.lo];
+  let i = 0;
+  const worker = async () => { while (i < queue.length) await queue[i++](); };
+  for (let k = 0; k < 6; k++) worker();
   return Object.fromEntries(list.map((c) => [c.name, c]));
 }
