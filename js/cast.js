@@ -75,7 +75,11 @@ async function spriteChar(name, scene, later) {
     frames[f] = { mat: new THREE.SpriteMaterial({ map: t, transparent: true, alphaTest: 0.08 }), w: h * t.image.width / t.image.height, h };
   };
   add('runA', runA, H);
-  frames.runB = { ...frames.runA, flip: true };
+  // mirror the picture itself (a negative sprite scale gets culled by the renderer, so the
+  // runner would vanish on every other step)
+  const mir = runA.clone();
+  mir.repeat.x = -1; mir.offset.x = 1; mir.needsUpdate = true;
+  frames.runB = { ...frames.runA, mat: new THREE.SpriteMaterial({ map: mir, transparent: true, alphaTest: 0.08 }) };
   const core = name === 'liz' ? ['runB', 'jump', 'slide'] : ['jump', 'slide'];
   later.hi.push(...core.map((f) => () => load(`assets/sprites/${name}-${f}.webp`).then((t) => add(f, t, H * t.image.height / baseH), () => {})));
   later.lo.push(
@@ -132,11 +136,11 @@ async function spriteChar(name, scene, later) {
         const k = SWING[name] ?? 0;
         sprite.material.rotation = Math.sin(t * 2.1 + k) * 0.085 + Math.sin(t * 3.7 + k * 2) * 0.015;
         sprite.position.y = fr.h * 0.97 + Math.sin(t * 4.2 + k) * 0.025;
-        sprite.scale.set(fr.w * (fr.flip ? -1 : 1), fr.h, 1);
+        sprite.scale.set(fr.w, fr.h, 1);
       } else {
         sprite.center.set(0.5, 0.02);
         sprite.position.y = bob + (mode === 'ride' ? 0.3 : 0);
-        sprite.scale.set(fr.w * (2 - squash) * (fr.flip ? -1 : 1), fr.h * squash, 1);
+        sprite.scale.set(fr.w * (2 - squash), fr.h * squash, 1);
       }
       const p = root.position;
       shadow.position.set(p.x, 0.03, p.z);
