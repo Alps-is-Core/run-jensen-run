@@ -611,7 +611,7 @@ function gameOver() {
   }[type];
   const art = $('overArt');
   const scene = caught && G.catcher === 'liz';
-  art.onerror = () => { art.onerror = null; art.src = `assets/fronts/${G.catcher || 'liz'}.webp`; };
+  art.onerror = () => { art.onerror = null; art.className = 'over-art'; art.src = `assets/fronts/${G.catcher || 'liz'}.webp`; };
   art.src = scene ? 'assets/scenes/caught.webp' : `assets/fronts/${caught ? G.catcher : 'jensen'}.webp`;
   art.className = scene ? 'scene' : 'over-art';
   $('overTitle').textContent = why[0];
