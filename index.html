@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Run Jensen Run</title>
+<meta name="description" content="Run Jensen Run: an endless runner parody. Grab GPUs with Trump and Elon while Liz chases you with a gavel. Free, open source, plays in your browser.">
+<meta name="theme-color" content="#06090c">
+<meta property="og:title" content="Run Jensen Run">
+<meta property="og:description" content="Grab GPUs. Dodge red tape. Outrun Liz.">
+<meta property="og:image" content="https://ralpberry-labs.github.io/run-jensen-run/art/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏃</text></svg>">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" hidden>
+  <div class="hud-left">
+    <div id="score">0</div>
+    <div id="dist">0 m</div>
+  </div>
+  <div class="hud-right">
+    <div class="gpu-count"><span class="gpu-ic"></span><span id="gpus">0</span></div>
+    <button id="pauseBtn" class="icon-btn" aria-label="Pause">❚❚</button>
+  </div>
+  <div id="powers"></div>
+  <div id="warn">⚠ LIZ IS RIGHT BEHIND YOU</div>
+</div>
+
+<div id="toast"><b id="toastName"></b><span id="toastText"></span></div>
+<button id="mute" class="icon-btn" aria-label="Sound on or off">🔊</button>
+
+<div id="menu" class="overlay">
+  <div class="card">
+    <h1><span>RUN</span> JENSEN <span>RUN</span></h1>
+    <p class="tag">Grab the GPUs. Dodge the red tape. Outrun Liz.</p>
+    <div class="roster" id="roster">
+      <figure data-who="jensen"><img src="assets/fronts/jensen.webp" alt=""><figcaption>Jensen<small>collects GPUs</small></figcaption></figure>
+      <figure data-who="trump"><img src="assets/fronts/trump.webp" alt=""><figcaption>Trump<small>2x GPU deals</small></figcaption></figure>
+      <figure data-who="elon"><img src="assets/fronts/elon.webp" alt=""><figcaption>Elon<small>rocket rides</small></figcaption></figure>
+      <figure data-who="liz" class="boss"><img src="assets/fronts/liz.webp" alt=""><figcaption>Liz<small>the boss. Has a plan.</small></figcaption></figure>
+    </div>
+    <button id="play" class="big">PLAY</button>
+    <div class="controls">
+      <span><kbd>←</kbd><kbd>→</kbd> turn / change lane</span>
+      <span><kbd>↑</kbd> jump</span><span><kbd>↓</kbd> slide</span>
+      <span class="touch">Swipe on phones</span>
+    </div>
+    <p class="best">Best: <b id="best">0</b></p>
+  </div>
+  <p class="legal">Unofficial fan parody. Not affiliated with or endorsed by NVIDIA or anyone depicted. <a href="https://github.com/Ralpberry-Labs/run-jensen-run" target="_blank" rel="noopener">Open source</a></p>
+</div>
+
+<div id="pauseMenu" class="overlay" hidden>
+  <div class="card small"><h2>Paused</h2><button id="resume" class="big">RESUME</button></div>
+</div>
+
+<div id="over" class="overlay" hidden>
+  <div class="card">
+    <img class="over-art" src="assets/fronts/liz.webp" alt="">
+    <h2 id="overTitle"></h2>
+    <p id="overSub" class="tag"></p>
+    <div class="stats">
+      <div><small>Score</small><b id="overScore"></b></div>
+      <div><small>GPUs</small><b id="overGpus"></b></div>
+      <div><small>Distance</small><b id="overDist"></b></div>
+      <div><small>Best</small><b id="overBest"></b></div>
+    </div>
+    <button id="again" class="big">RUN AGAIN</button>
+    <button id="share" class="ghost">Share score</button>
+  </div>
+</div>
+
+<div id="loading">Loading…</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
