@@ -1,6 +1,6 @@
 // Particle bursts from one fixed pool of sprites, so effects never allocate mid-run.
 import * as THREE from 'three';
-import { canvasTex } from './builder.js?v=1796445923';
+import { canvasTex } from './builder.js?v=1796446107';
 
 const tex = {
   spark: canvasTex(64, 64, (g) => {

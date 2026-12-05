@@ -1,7 +1,7 @@
 // The six characters as camera-facing sprites drawn with ChatGPT.
 // Each has: root (Object3D), pose(mode, phase, t), setFx(kind, t), has(frame).
 import * as THREE from 'three';
-import { Builder, MAT, canvasTex } from './builder.js?v=1796445923';
+import { Builder, MAT, canvasTex } from './builder.js?v=1796446107';
 
 const CORE = ['runA', 'runB', 'jump', 'slide'];
 const EXTRA = {
@@ -15,6 +15,7 @@ const EXTRA = {
 export const NAMES = Object.keys(EXTRA);
 // optional frames that live with the core sprites
 const HANG = ['hangA', 'hangB'];
+const SWING = { jensen: 0, ace: 1.7, trump: 3.1, elon: 4.6 };   // each rider swings out of step
 const HEIGHT = { jensen: 2.2, trump: 2.0, elon: 2.05, ace: 1.95, liz: 2.45, boss: 2.35 };
 // frame height relative to the character's standing height
 const REL = { hangA: 1.18, hangB: 1.1, front: 1, cheer: 1.08, shock: 1, facepalm: 1, dizzy: 0.62, stumble: 0.95, fall: 1.02, windup: 1.3, bonk: 1.05, laugh: 1, gotcha: 1.08 };
@@ -110,16 +111,27 @@ async function spriteChar(name, scene) {
         bob = Math.abs(s) * 0.07;
         squash = 1 - Math.abs(Math.cos(ph * 1.3)) * 0.03;
       } else if (mode === 'ride' || mode === 'caught') f = 'jump';
-      else if (mode === 'hang') f = Math.sin(t * 2.4 + ph) > -0.2 ? 'hangA' : 'hangB';
+      else if (mode === 'hang') f = 'hangA';   // one pose; the swing comes from rotation, so the legs never jump
       else if (mode === 'idle') { f = 'front'; bob = Math.abs(Math.sin(t * 2)) * 0.03; }
       else if (mode === 'cheer') { bob = Math.abs(Math.sin(t * 7)) * 0.35; }
       else if (mode === 'laugh') { squash = 1 + Math.sin(t * 16) * 0.025; }
       else if (mode === 'dizzy') { sprite.material.rotation = Math.sin(t * 5) * 0.06; }
       show(f);
-      if (mode !== 'dizzy') sprite.material.rotation = mode === 'stumble' ? Math.sin(t * 30) * 0.05 : mode === 'hang' ? Math.sin(t * 2.4 + ph) * 0.07 : 0;
-      sprite.position.y = bob + (mode === 'ride' ? 0.3 : 0);
+      if (mode !== 'dizzy') sprite.material.rotation = mode === 'stumble' ? Math.sin(t * 30) * 0.05 : 0;
       const fr = frames[cur];
-      sprite.scale.set(fr.w * (2 - squash), fr.h * squash, 1);
+      if (mode === 'hang') {
+        // pendulum: pivot at the hands (top of the sprite), slow sway plus a soft bounce on the cable
+        sprite.center.set(0.5, 0.97);
+        // swing on the clock only (never the run phase, which races ahead and makes them shake)
+        const k = SWING[name] ?? 0;
+        sprite.material.rotation = Math.sin(t * 2.1 + k) * 0.085 + Math.sin(t * 3.7 + k * 2) * 0.015;
+        sprite.position.y = fr.h * 0.97 + Math.sin(t * 4.2 + k) * 0.025;
+        sprite.scale.set(fr.w, fr.h, 1);
+      } else {
+        sprite.center.set(0.5, 0.02);
+        sprite.position.y = bob + (mode === 'ride' ? 0.3 : 0);
+        sprite.scale.set(fr.w * (2 - squash), fr.h * squash, 1);
+      }
       const p = root.position;
       shadow.position.set(p.x, 0.03, p.z);
       shadow.visible = p.y > -0.2 && root.visible && mode !== 'hang';

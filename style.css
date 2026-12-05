@@ -194,6 +194,15 @@ kbd { display: inline-block; border: 1px solid rgba(255,255,255,.4); border-radi
 .results .stats { grid-template-columns: repeat(3, 1fr); }
 .row.three .ghost { max-width: 130px; }
 
+/* results: buttons always on screen, the rest scrolls above them */
+.card.results { display: flex; flex-direction: column; max-height: calc(100dvh - 24px - var(--safe-t) - var(--safe-b)); padding-bottom: 12px; }
+.rscroll { overflow-y: auto; min-height: 0; flex: 1; overscroll-behavior: contain; padding-bottom: 4px; }
+.rfoot { flex: none; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.08); }
+.rfoot .big { margin-top: 4px; }
+.rfoot .row .ghost { margin-top: 8px; }
+.results .scene { max-height: 22vh; }
+.results .over-art { height: min(130px, 16vh); }
+
 /* Save Me */
 .saveme h2 { font-size: 34px; font-style: italic; color: #19d3ff; }
 .big.gem { background: linear-gradient(#3fe0ff, #0a8fd1); color: #00131c; box-shadow: 0 6px 0 #05506f, 0 0 30px rgba(25,211,255,.5); }

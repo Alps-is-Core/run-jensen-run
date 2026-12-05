@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { World, HALF, LANE, CABLE_Y, ZIP_Y } from './world.js?v=1796445923';
-import { makeCast } from './cast.js?v=1796445923';
-import { Sfx } from './audio.js?v=1796445923';
-import { Fx } from './fx.js?v=1796445923';
-import * as Meta from './meta.js?v=1796445923';
+import { World, HALF, LANE, CABLE_Y, ZIP_Y } from './world.js?v=1796446107';
+import { makeCast } from './cast.js?v=1796446107';
+import { Sfx } from './audio.js?v=1796446107';
+import { Fx } from './fx.js?v=1796446107';
+import * as Meta from './meta.js?v=1796446107';
 
 const qs = new URLSearchParams(location.search);
 let BOT = qs.has('bot');
