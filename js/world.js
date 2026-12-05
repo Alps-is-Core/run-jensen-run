@@ -93,6 +93,7 @@ const POWER = {
   rocket: { emoji: '🚀', ring: '#ff9a2e' },
   deal: { emoji: '🤝', ring: '#ffd400' },
   magnet: { emoji: '🧲', ring: '#ff4d6d' },
+  chip: { emoji: '🎁', ring: '#b36bff' },
 };
 const powerMats = {};
 for (const [k, v] of Object.entries(POWER)) {
@@ -110,15 +111,20 @@ export class World {
   constructor(scene) {
     this.scene = scene;
     this.segments = new Set();
-    this.lastPowerD = 0;
+    this.lastPowerD = 0; this.lastChipD = 0;
+    this.theme = { accent: '#76b900', rack: '#1d2127', led: '#3fa9ff', dim: '#20380f' };
+    this.bias = 0; this.goldChance = 0.02; this.powerGap = 320;
+    this._c = new THREE.Color();
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler();
     this._p = new THREE.Vector3(); this._s = new THREE.Vector3();
     this.zero = new THREE.Matrix4().makeScale(0, 0, 0);
   }
 
+  setTheme(th) { Object.assign(this.theme, th); }
+
   reset() {
     for (const s of [...this.segments]) this.dispose(s);
-    this.lastPowerD = 0;
+    this.lastPowerD = 0; this.lastChipD = 120 + Math.random() * 200;
     const first = this.make(0, 0, 0, 0, true);
     this.ensureChildren(first);
     return first;
@@ -163,11 +169,18 @@ export class World {
     const end = L - HALF - 13;
     while (s < end) {
       const D = seg.D0 + s;
-      const diff = Math.min(1, D / 2600);
+      const diff = Math.min(1, (D + this.bias) / 2600);
       const lane = pick([-1, 0, 1]);
-      if (D - this.lastPowerD > 320 && Math.random() < 0.4) {
+      if (D - this.lastChipD > 380 && Math.random() < 0.35) {
+        this.lastChipD = D + Math.random() * 250;
+        seg.powers.push({ s, x: lane * LANE, kind: 'chip', taken: false });
+        this.coinLine(seg, s - 9, 0.9, lane, 4, 2.2);
+        s += 14;
+        continue;
+      }
+      if (D - this.lastPowerD > this.powerGap && Math.random() < 0.4) {
         this.lastPowerD = D;
-        seg.powers.push({ s, x: lane * LANE, kind: pick(Object.keys(POWER)), taken: false });
+        seg.powers.push({ s, x: lane * LANE, kind: pick(['jacket', 'rocket', 'deal', 'magnet']), taken: false });
         this.coinLine(seg, s - 9, 0.9, lane, 4, 2.2);
         s += 14;
         continue;
@@ -187,7 +200,7 @@ export class World {
         const free = lane;
         seg.obs.push({ type: 'block', s0: s, s1: s + 0.9, lanes: [-1, 0, 1].filter((l) => l !== free) });
         this.coinLine(seg, s - 6, 0.9, free, 6, 2);
-      } else if (r < 0.88 && D > 160) {    // gap in the floor
+      } else if (r < 0.88 && D + this.bias > 160) {    // gap in the floor
         const len = 3.4 + diff * 1.3;
         seg.gaps.push([s, s + len]);
         seg.obs.push({ type: 'gap', s0: s, s1: s + len });
@@ -207,17 +220,18 @@ export class World {
     seg.obs.sort((a, b) => a.s0 - b.s0);
   }
   coinLine(seg, s, y, lane, n, step) {
-    for (let i = 0; i < n; i++) seg.items.push({ s: s + i * step, x: lane * LANE, y, taken: false });
+    for (let i = 0; i < n; i++) seg.items.push({ s: s + i * step, x: lane * LANE, y, taken: false, gold: Math.random() < this.goldChance });
   }
   coinArc(seg, mid, lane) {
     for (let i = -3; i <= 3; i++) {
       const k = i / 3;
-      seg.items.push({ s: mid + i * 1.6, x: lane * LANE, y: 0.9 + 1.35 * (1 - k * k), taken: false });
+      seg.items.push({ s: mid + i * 1.6, x: lane * LANE, y: 0.9 + 1.35 * (1 - k * k), taken: false, gold: Math.random() < this.goldChance });
     }
   }
 
   // ---------- meshes ----------
   build(seg) {
+    const GREEN = this.theme.accent, RACK = this.theme.rack;
     const b = new Builder(), g = new Builder();
     const L = seg.L, a0 = seg.first ? -18 : HALF, a1 = L + HALF;
     const hasL = seg.turn !== 'R', hasR = seg.turn !== 'L';
@@ -236,8 +250,8 @@ export class World {
       const eL = hasL ? Math.min(p1, L - HALF) : p1, eR = hasR ? Math.min(p1, L - HALF) : p1;
       if (eL > p0) g.box(0.14, 0.05, eL - p0, -HALF + 0.07, 0.025, -(p0 + eL) / 2, GREEN);
       if (eR > p0) g.box(0.14, 0.05, eR - p0, HALF - 0.07, 0.025, -(p0 + eR) / 2, GREEN);
-      g.box(0.05, 0.012, len, -LANE / 2, 0.006, mid, '#20380f');
-      g.box(0.05, 0.012, len, LANE / 2, 0.006, mid, '#20380f');
+      g.box(0.05, 0.012, len, -LANE / 2, 0.006, mid, this.theme.dim);
+      g.box(0.05, 0.012, len, LANE / 2, 0.006, mid, this.theme.dim);
     }
     g.box(W, 0.05, 0.14, 0, 0.025, -(L + HALF - 0.07), GREEN);
     for (const [g0, g1] of seg.gaps) {
@@ -321,12 +335,14 @@ export class World {
       const inst = new THREE.InstancedMesh(gpuGeo, gpuMat, seg.items.length);
       inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       inst.frustumCulled = false;
+      seg.items.forEach((it, i) => inst.setColorAt(i, it.gold ? this._c.setRGB(3.2, 2.3, 0.35) : this._c.setRGB(1, 1, 1)));
+      inst.instanceColor.needsUpdate = true;
       group.add(inst);
       seg.inst = inst;
     }
     for (const p of seg.powers) {
       const sp = new THREE.Sprite(powerMats[p.kind]);
-      sp.scale.set(1.4, 1.4, 1);
+      sp.scale.setScalar(p.kind === 'chip' ? 1.7 : 1.4);
       sp.position.set(p.x, 1.2, -p.s);
       group.add(sp);
       p.sprite = sp;
@@ -336,20 +352,22 @@ export class World {
   }
 
   rack(b, g, x, s, side) {
+    const GREEN = this.theme.accent, RACK = this.theme.rack;
     const h = 2.4 + Math.random() * 0.9;
-    b.box(1.0, h, 1.15, x, h / 2, -s, '#1d2127');
+    b.box(1.0, h, 1.15, x, h / 2, -s, RACK);
     b.box(1.02, 0.06, 1.17, x, h, -s, '#2b3038');
     const face = x - side * 0.505;
     for (let k = 0; k < 4; k++) {
       if (Math.random() < 0.7) g.box(0.02, 0.045, 0.14, face, 0.45 + k * 0.5 + Math.random() * 0.1, -s + (Math.random() - 0.5) * 0.6,
-        pick([GREEN, GREEN, '#3fa9ff', '#c8ff7a', '#ffffff']));
+        pick([GREEN, GREEN, this.theme.led, '#ffffff']));
     }
-    if (Math.random() < 0.3) g.box(0.02, h - 0.4, 0.03, face, h / 2, -s - 0.5, '#2f5a12');
+    if (Math.random() < 0.3) g.box(0.02, h - 0.4, 0.03, face, h / 2, -s - 0.5, this.theme.dim);
   }
   rackFar(b, g, x, s) {
+    const GREEN = this.theme.accent, RACK = this.theme.rack;
     const h = 2.6 + Math.random() * 0.8;
-    b.box(1.15, h, 1.0, x, h / 2, -s, '#1d2127');
-    for (let k = 0; k < 4; k++) if (Math.random() < 0.7) g.box(0.14, 0.045, 0.02, x + (Math.random() - 0.5) * 0.6, 0.45 + k * 0.5, -s + 0.505, pick([GREEN, '#3fa9ff', '#ffffff']));
+    b.box(1.15, h, 1.0, x, h / 2, -s, RACK);
+    for (let k = 0; k < 4; k++) if (Math.random() < 0.7) g.box(0.14, 0.045, 0.02, x + (Math.random() - 0.5) * 0.6, 0.45 + k * 0.5, -s + 0.505, pick([GREEN, this.theme.led, '#ffffff']));
   }
 
   takeItem(seg, i) {
@@ -370,6 +388,7 @@ export class World {
         if (it.taken) continue;
         _e.set(0, t * 2.6 + i * 0.5, 0);
         _q.setFromEuler(_e);
+        _s.setScalar(it.gold ? 1.35 : 1);
         _m.compose(_p.set(it.x, it.y + Math.sin(t * 4 + i) * 0.08, -it.s), _q, _s);
         seg.inst.setMatrixAt(i, _m);
       }

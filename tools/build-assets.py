@@ -20,11 +20,21 @@ for f in sorted((ROOT / "art/frames").glob("*.webp")):
     total += shrink(f, ROOT / "assets/sprites" / f.name, 384)
 for f in sorted((ROOT / "art/fronts").glob("*.webp")):
     total += shrink(f, ROOT / "assets/fronts" / f.name, 420)
+for f in sorted((ROOT / "art/anim").glob("*.webp")):
+    total += shrink(f, ROOT / "assets/anim" / f.name, 400)
+for f in sorted((ROOT / "art/scenes").glob("*.webp")):
+    im = Image.open(f).convert("RGB")
+    im.thumbnail((960, 960))
+    dst = ROOT / "assets/scenes" / f.name
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    im.save(dst, "WEBP", quality=78, method=6)
+    total += dst.stat().st_size
 # ChatGPT's second run step is nearly identical to the first, so mirror step A
 # (swaps the legs) for everyone whose outfit is symmetric. Liz keeps her pair so
 # the gavel stays in her right hand.
 from PIL import ImageOps
-for n in ["jensen", "trump", "elon"]:
+for n in ["jensen", "trump", "elon", "ace", "boss"]:
+    if not (ROOT / f"assets/sprites/{n}-runA.webp").exists(): continue
     a = Image.open(ROOT / f"assets/sprites/{n}-runA.webp")
     ImageOps.mirror(a).save(ROOT / f"assets/sprites/{n}-runB.webp", "WEBP", quality=82, method=6)
 print(f"assets: {total/1024:.0f} KB")

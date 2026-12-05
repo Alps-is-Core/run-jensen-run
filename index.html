@@ -4,63 +4,115 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Run Jensen Run</title>
-<meta name="description" content="Run Jensen Run: an endless runner parody. Grab GPUs with Trump and Elon while Liz chases you with a gavel. Free, open source, plays in your browser.">
+<meta name="description" content="Run Jensen Run: an endless runner parody. Grab GPUs with Trump, Elon and Ace while Liz and The Boss chase you. Free, open source, plays in your browser.">
 <meta name="theme-color" content="#06090c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta property="og:title" content="Run Jensen Run">
 <meta property="og:description" content="Grab GPUs. Dodge red tape. Outrun Liz.">
 <meta property="og:image" content="https://ralpberry-labs.github.io/run-jensen-run/art/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏃</text></svg>">
 <link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="vendor/three.module.min.js">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 </head>
 <body>
 <canvas id="c"></canvas>
 
 <div id="hud" hidden>
+  <div id="levelBar"><span id="levelName"></span><div class="track"><s id="levelFill"></s></div></div>
   <div class="hud-left">
     <div id="score">0</div>
     <div id="dist">0 m</div>
+    <div id="powers"></div>
   </div>
   <div class="hud-right">
     <div class="gpu-count"><span class="gpu-ic"></span><span id="gpus">0</span></div>
     <button id="pauseBtn" class="icon-btn" aria-label="Pause">❚❚</button>
   </div>
-  <div id="powers"></div>
+  <div id="combo" hidden></div>
   <div id="warn">⚠ LIZ IS RIGHT BEHIND YOU</div>
 </div>
 
-<div id="toast"><b id="toastName"></b><span id="toastText"></span></div>
+<div id="toast"><img id="toastImg" alt=""><div><b id="toastName"></b><span id="toastText"></span></div></div>
+<div id="pops"></div>
+<div id="banner"><b></b><span></span></div>
 <button id="mute" class="icon-btn" aria-label="Sound on or off">🔊</button>
 
 <div id="menu" class="overlay">
-  <div class="card">
+  <div class="card menu-card">
+    <div class="topbar">
+      <span class="pill">💚 <b id="bank">0</b></span>
+      <span class="pill">🔥 <b id="streak">1</b></span>
+      <span class="pill">🏆 <b id="best">0</b></span>
+    </div>
     <h1><span>RUN</span> JENSEN <span>RUN</span></h1>
     <p class="tag">Grab the GPUs. Dodge the red tape. Outrun Liz.</p>
-    <div class="roster" id="roster">
-      <figure data-who="jensen"><img src="assets/fronts/jensen.webp" alt=""><figcaption>Jensen<small>collects GPUs</small></figcaption></figure>
-      <figure data-who="trump"><img src="assets/fronts/trump.webp" alt=""><figcaption>Trump<small>2x GPU deals</small></figcaption></figure>
-      <figure data-who="elon"><img src="assets/fronts/elon.webp" alt=""><figcaption>Elon<small>rocket rides</small></figcaption></figure>
-      <figure data-who="liz" class="boss"><img src="assets/fronts/liz.webp" alt=""><figcaption>Liz<small>the boss. Has a plan.</small></figcaption></figure>
+    <div class="roster">
+      <figure><img src="assets/fronts/jensen.webp" alt=""><figcaption>Jensen</figcaption></figure>
+      <figure><img src="assets/fronts/trump.webp" alt=""><figcaption>Trump</figcaption></figure>
+      <figure><img src="assets/fronts/elon.webp" alt=""><figcaption>Elon</figcaption></figure>
+      <figure><img src="assets/fronts/ace.webp" alt=""><figcaption>Ace</figcaption></figure>
+      <figure class="boss"><img src="assets/fronts/liz.webp" alt=""><figcaption>Liz</figcaption></figure>
+      <figure class="boss"><img src="assets/fronts/boss.webp" alt=""><figcaption>The Boss</figcaption></figure>
     </div>
-    <button id="play" class="big">PLAY</button>
-    <div class="controls">
-      <span><kbd>←</kbd><kbd>→</kbd> turn / change lane</span>
-      <span><kbd>↑</kbd> jump</span><span><kbd>↓</kbd> slide</span>
-      <span class="touch">Swipe on phones</span>
-    </div>
-    <p class="best">Best: <b id="best">0</b></p>
+    <nav class="tabs">
+      <button data-tab="play" class="on">Play</button>
+      <button data-tab="levels">Levels</button>
+      <button data-tab="missions">Missions</button>
+      <button data-tab="shop">Upgrades</button>
+    </nav>
+    <section class="panel" data-panel="play">
+      <button id="playLevel" class="big" data-level="1">PLAY</button>
+      <button id="endless" class="ghost">Endless mode</button>
+      <div class="controls">
+        <span><kbd>←</kbd><kbd>→</kbd> turn / lane</span><span><kbd>↑</kbd> jump</span><span><kbd>↓</kbd> slide</span>
+        <span class="touch">Swipe to turn, jump and slide. Tap to jump.</span>
+      </div>
+    </section>
+    <section class="panel" data-panel="levels" hidden>
+      <p class="hint">Stars: finish, grab the GPU target, and finish without stumbling. <b id="starCount"></b></p>
+      <div id="levels" class="levels"></div>
+    </section>
+    <section class="panel" data-panel="missions" hidden><div id="missions"></div></section>
+    <section class="panel" data-panel="shop" hidden>
+      <p class="hint">Spend your banked GPUs. Power-ups last longer with each level.</p>
+      <div id="shop"></div>
+    </section>
   </div>
-  <p class="legal">Unofficial fan parody. Not affiliated with or endorsed by NVIDIA or anyone depicted. <a href="https://github.com/Ralpberry-Labs/run-jensen-run" target="_blank" rel="noopener">Open source</a></p>
+  <p class="legal">Unofficial fan parody. Not affiliated with or endorsed by NVIDIA or anyone depicted. <a href="https://github.com/Ralpberry-Labs/run-jensen-run" target="_blank" rel="noopener">Open source (MIT)</a></p>
 </div>
 
 <div id="pauseMenu" class="overlay" hidden>
-  <div class="card small"><h2>Paused</h2><button id="resume" class="big">RESUME</button></div>
+  <div class="card small"><h2>Paused</h2><button id="resume" class="big">RESUME</button><button id="quit" class="ghost">Quit to menu</button></div>
+</div>
+
+<div id="revive" class="overlay" hidden>
+  <div class="card small">
+    <div id="reviveRing" class="ring"><img src="assets/fronts/jensen.webp" alt=""></div>
+    <h2>Second chance?</h2>
+    <p class="tag">Spend 💚 <b id="reviveCost">250</b> GPUs to keep running. You have <span id="reviveBank"></span>.</p>
+    <button id="reviveYes" class="big">REVIVE</button>
+    <button id="reviveNo" class="ghost">No thanks</button>
+  </div>
+</div>
+
+<div id="daily" class="overlay" hidden>
+  <div class="card small">
+    <h2 id="dailyDay">Day 1 streak 🔥</h2>
+    <p class="tag">Daily bonus <b id="dailyGpus"></b>. Come back tomorrow for more.</p>
+    <div id="dailyDots" class="dots"></div>
+    <div class="chipbox"><span class="giftbox">🎁</span><div id="dailyReveal">?</div></div>
+    <button id="dailyOpen" class="big">OPEN FREE CHIP</button>
+    <button id="dailyClose" class="big" hidden>LET'S RUN</button>
+  </div>
 </div>
 
 <div id="over" class="overlay" hidden>
   <div class="card">
-    <img class="over-art" src="assets/fronts/liz.webp" alt="">
+    <img id="overArt" class="over-art" src="assets/fronts/liz.webp" alt="">
+    <div id="newBest" class="newbest" hidden>NEW BEST!</div>
     <h2 id="overTitle"></h2>
     <p id="overSub" class="tag"></p>
     <div class="stats">
@@ -69,12 +121,26 @@
       <div><small>Distance</small><b id="overDist"></b></div>
       <div><small>Best</small><b id="overBest"></b></div>
     </div>
+    <div id="overResults" class="results"></div>
     <button id="again" class="big">RUN AGAIN</button>
-    <button id="share" class="ghost">Share score</button>
+    <div class="row"><button id="overMenu" class="ghost">Menu</button><button id="share" class="ghost">Share score</button></div>
   </div>
 </div>
 
-<div id="loading">Loading…</div>
+<div id="win" class="overlay" hidden>
+  <div class="card">
+    <img class="scene" src="assets/scenes/win.webp" alt="" onerror="this.onerror=null;this.src='assets/fronts/jensen.webp'">
+    <h2 id="winTitle"></h2>
+    <p id="winSub" class="tag"></p>
+    <div id="winStars" class="stars"></div>
+    <div id="winHints" class="hints"></div>
+    <div id="winResults" class="results"></div>
+    <button id="next" class="big">NEXT LEVEL ▶</button>
+    <div class="row"><button id="winMenu" class="ghost">Menu</button><button id="winShare" class="ghost">Share</button></div>
+  </div>
+</div>
+
+<div id="loading"><b>RUN JENSEN RUN</b><div class="lb"><s id="loadBar"></s></div></div>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
