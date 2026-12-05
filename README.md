@@ -12,6 +12,7 @@ An endless runner in your browser. Jensen sprints through data centers grabbing 
 |---|---|---|
 | Turn at a junction / change lane | ← → or A D | swipe left / right |
 | Jump (barriers, gaps) | ↑, W or Space | swipe up or tap |
+| Fire ability (meter full) | E | double-tap |
 | Slide (banners) | ↓ or S | swipe down |
 | Pause / sound | P, M | buttons |
 
@@ -26,9 +27,13 @@ An endless runner in your browser. Jensen sprints through data centers grabbing 
 - **Golden GPUs** are rare and worth 25.
 - **Combo**: grab GPUs without a miss to climb from x1 to x5.
 - **Missions**: three at a time, random rewards, and some pay 3x jackpots.
-- **Daily streak**: a bigger bonus each day in a row, plus a free chip.
+- **Ziplines**: the whole team grabs the cables and flies over a chasm; lean to grab GPUs.
+- **Power meter**: GPUs fill it; double-tap (or E) to fire your chosen ability.
+- **Score multiplier**: every objective you finish adds +1, forever.
+- **Gems**: Save Me after a crash for 1, 2, 4, 8 gems.
+- **Head Start / Mega Head Start**: blast 1,000 or 2,500 m at the start of a run.
+- **Red and blue GPUs** (worth 2 and 3) with the GPU Value upgrade.
 - **Upgrades**: spend banked GPUs to make power-ups last longer and luck better.
-- **Revive**: pay GPUs to keep a run going (the price doubles each time).
 - **Cutscenes**: Liz winds up and bonks you (stars circle your head), everyone cheers and confetti flies when you clear a level.
 
 ## Why it's fast
@@ -50,7 +55,7 @@ Then open http://localhost:8744. Add `?mute` for silence and `?bot` for autopilo
 
 - `js/world.js`: track generation (segments, junctions, obstacles, GPUs, power-ups)
 - `js/main.js`: game loop, physics, input, HUD, the chase, cutscenes, menus
-- `js/meta.js`: levels, missions, upgrades, chips, daily streak, save data
+- `js/meta.js`: levels, missions, upgrades, chips, abilities, utilities, save data
 - `js/cast.js`: the characters and their animation frames
 - `js/fx.js`: particles (sparks, stars, confetti)
 - `js/audio.js`: synthesized sound effects and music

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { World, HALF, LANE } from './world.js';
-import { makeCast } from './cast.js';
-import { Sfx } from './audio.js';
-import { Fx } from './fx.js';
-import * as Meta from './meta.js';
+import { World, HALF, LANE, CABLE_Y, ZIP_Y } from './world.js?v=1796445583';
+import { makeCast } from './cast.js?v=1796445583';
+import { Sfx } from './audio.js?v=1796445583';
+import { Fx } from './fx.js?v=1796445583';
+import * as Meta from './meta.js?v=1796445583';
 
 const qs = new URLSearchParams(location.search);
 let BOT = qs.has('bot');
@@ -20,7 +20,7 @@ let qi = 0;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#06090c');
 scene.fog = new THREE.Fog('#06090c', 30, 108);
-const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 140);
+const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 175);
 scene.add(new THREE.HemisphereLight('#bcd0e0', '#20242a', 1.9));
 const sun = new THREE.DirectionalLight('#ffffff', 1.5);
 sun.position.set(3, 10, 4);
@@ -38,6 +38,42 @@ const setQuality = (i) => { qi = i; renderer.setPixelRatio(Math.min(window.devic
 window.addEventListener('resize', resize);
 setQuality(0);
 
+// ---------- sky: a painted panorama around the camera, above the racks ----------
+const SKY_R = 120;
+const skyMat = new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, depthWrite: false, color: '#ffffff' });
+const sky = new THREE.Mesh(new THREE.CylinderGeometry(SKY_R, SKY_R, 160, 64, 1, true), skyMat);
+sky.position.y = 3 + 80 - 0.56 * 160;   // the painted horizon sits just above eye level sky.renderOrder = -1; sky.visible = false;
+scene.add(sky);
+const skyTex = {}, skyTop = {}, skyFog = {};
+function loadSky(name) {
+  if (skyTex[name]) return Promise.resolve(skyTex[name]);
+  return new Promise((res) => new THREE.TextureLoader().load(`assets/sky/${name}.webp`, (t) => {
+    t.colorSpace = THREE.SRGBColorSpace;
+    // one wrap around the world; the seam faces south, and the track never heads south
+    // the colour of the top rows fills the sky above the panorama
+    const c = document.createElement('canvas'); c.width = 8; c.height = 2;
+    const g = c.getContext('2d'); g.drawImage(t.image, 0, 0, t.image.width, 6, 0, 0, 8, 2);
+    const d = g.getImageData(0, 0, 8, 2).data; let r = 0, gg = 0, b = 0;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; }
+    skyTop[name] = new THREE.Color(r / 16 / 255, gg / 16 / 255, b / 16 / 255).convertSRGBToLinear();
+    // horizon colour (just above the tree line) tints the fog so the track fades into the view
+    g.drawImage(t.image, 0, t.image.height * 0.55, t.image.width, t.image.height * 0.1, 0, 0, 8, 2);
+    const h = g.getImageData(0, 0, 8, 2).data; let hr = 0, hg = 0, hb = 0;
+    for (let i = 0; i < h.length; i += 4) { hr += h[i]; hg += h[i + 1]; hb += h[i + 2]; }
+    skyFog[name] = new THREE.Color(hr / 16 / 255, hg / 16 / 255, hb / 16 / 255).multiplyScalar(0.55).convertSRGBToLinear();
+    skyTex[name] = t; res(t);
+  }, undefined, () => res(null)));
+}
+let skyName = null;
+async function setSky(name) {
+  skyName = name;
+  const t = await loadSky(name);
+  if (skyName !== name) return;
+  sky.visible = !!t;
+  if (t) { skyMat.map = t; skyMat.needsUpdate = true; scene.background = skyTop[name]; scene.fog.color.copy(skyFog[name]); }
+}
+const SKIES = ['dusk', 'night', 'day'];
+
 const world = new World(scene);
 const fx = new Fx(scene);
 const cast = await makeCast(scene, (p) => { $('loadBar').style.width = `${Math.round(p * 100)}%`; });
@@ -50,21 +86,22 @@ const G = {
   state: 'menu', level: Meta.LEVELS[0], seg: null, prev: null, s: 0, x: 0, lane: 0, y: 0, vy: 0, grounded: true, slideT: 0,
   D: 0, speed: 13, gpus: 0, points: 0, combo: 0, comboT: 0, mult: 1, stumbleT: 0, slowT: 0, introT: 0, bossGap: 40, shake: 0,
   pw: { jacket: 0, rocket: 0, deal: 0, magnet: 0 }, revives: 0, pending: null, cut: null, stumbleAnim: 0, reviveT: 0,
-  hist: [], t: 0, banterT: 9, ph: 0, yawCam: 0, catcher: 'liz', stats: null, cleanFrom: 0, missionShown: new Set(),
+  hist: [], t: 0, banterT: 9, zip: false, meter: 0, meterFull: false, headUntil: 0, headOffer: 0, scoreMult: 1, gemsRun: 0, lastTap: 0, ph: 0, yawCam: 0, catcher: 'liz', stats: null, cleanFrom: 0, missionShown: new Set(),
 };
 const tmp = { x: 0, z: 0 };
 const camPos = new THREE.Vector3(0, 3, 8), camLook = new THREE.Vector3(), jPos = new THREE.Vector3();
 const headPos = new THREE.Vector3();
 
-function newStats() { return { gpus_run: 0, dist_run: 0, jumps: 0, slides: 0, powers: 0, golds: 0, chips: 0, combo: 1, clean: 0, turns: 0, stumbles: 0 }; }
+function newStats() { return { gpus_run: 0, dist_run: 0, jumps: 0, slides: 0, powers: 0, golds: 0, chips: 0, combo: 1, clean: 0, turns: 0, stumbles: 0, zips: 0, meter: 0 }; }
 
 function applyLevel(level) {
   G.level = level;
   world.setTheme(level.theme);
   world.bias = level.bias;
   world.goldChance = 0.02 + 0.008 * save.up.luck;
-  scene.background.set(level.fog);
+  world.valueLv = save.up.value;
   scene.fog.color.set(level.fog);
+  setSky(level.n ? SKIES[(level.n - 1) % 3] : 'dusk');
   document.documentElement.style.setProperty('--accent', level.theme.accent);
 }
 
@@ -72,7 +109,8 @@ function newGame(showMenu) {
   G.seg = world.reset(); G.prev = null;
   Object.assign(G, { s: 0, x: 0, lane: 0, y: 0, vy: 0, grounded: true, slideT: 0, D: 0, speed: G.level.base, gpus: 0, points: 0,
     combo: 0, comboT: 0, mult: 1, stumbleT: 0, slowT: 0, introT: 0, bossGap: 40, shake: 0, revives: 0, pending: null, cut: null,
-    stumbleAnim: 0, banterT: 10, yawCam: 0, cleanFrom: 0, stats: newStats(), missionShown: new Set() });
+    stumbleAnim: 0, banterT: 10, yawCam: 0, cleanFrom: 0, stats: newStats(), missionShown: new Set(),
+    zip: false, meter: 0, meterFull: false, headUntil: 0, headOffer: 0, gemsRun: 0 });
   for (const k in G.pw) G.pw[k] = 0;
   G.hist.length = 0;
   for (let d = -40; d <= 0; d += 0.5) G.hist.push({ D: d, cx: 0, cz: -d, rx: 1, rz: 0, x: 0, y: 0, yaw: 0 });
@@ -86,6 +124,8 @@ function startRun(levelN) {
   newGame(false);
   G.introT = 3; G.bossGap = 5;
   G.catcher = G.level.chasers[0];
+  G.scoreMult = Meta.multiplier(save);
+  G.headOffer = save.heads + save.megas > 0 ? 4.5 : 0;
   hideOverlays();
   ui.hud.hidden = false;
   ui.levelBar.hidden = !levelN;
@@ -129,7 +169,17 @@ function say(who, text, dur = 2.8) {
 }
 function chaserLine() { const w = G.catcher; say(w, pick(CHASE[w])); }
 
+// During a run: one slim line at the top, replaced by the next message.
+// Big centre text is only for cutscenes (BONK!, THUD!, LEVEL COMPLETE).
+let noticeT = 0;
+function notice(text, color = '#fff') {
+  const n = $('notice');
+  n.textContent = text; n.style.color = color;
+  n.classList.remove('show'); void n.offsetWidth; n.classList.add('show');
+  clearTimeout(noticeT); noticeT = setTimeout(() => n.classList.remove('show'), 1800);
+}
 function pop(text, color = '#fff', big = false) {
+  if (G.state !== 'cut') { notice(text, color); return; }
   const el = document.createElement('div');
   el.className = 'pop' + (big ? ' big' : '');
   el.textContent = text;
@@ -170,11 +220,11 @@ function doTurn(child) {
   sfx.turn();
 }
 function jump() {
-  if (G.state !== 'play' || G.pw.rocket > 0) return;
+  if (G.state !== 'play' || G.pw.rocket > 0 || G.zip) return;
   if (G.grounded) { G.vy = JUMP_V; G.grounded = false; G.slideT = 0; G.stats.jumps++; sfx.jump(); }
 }
 function slide() {
-  if (G.state !== 'play' || G.pw.rocket > 0) return;
+  if (G.state !== 'play' || G.pw.rocket > 0 || G.zip) return;
   if (!G.grounded) G.vy = Math.min(G.vy, -16);
   if (G.slideT <= 0) { sfx.slide(); G.stats.slides++; }
   G.slideT = 0.75;
@@ -197,25 +247,37 @@ function addGpus(n, gold, wx, wy, wz) {
   G.gpus += amount;
   G.combo++; G.comboT = 1.5;
   const m = G.combo >= 100 ? 5 : G.combo >= 50 ? 4 : G.combo >= 25 ? 3 : G.combo >= 10 ? 2 : 1;
-  if (m > G.mult) { pop(`x${m} COMBO!`, '#ffd400', true); sfx.combo(m); vib(20); }
+  if (m > G.mult) sfx.combo(m);
   G.mult = m;
   G.stats.combo = Math.max(G.stats.combo, m);
   G.points += 10 * amount * m;
   if (gold) {
     G.stats.golds++;
-    pop(`+${amount} GOLD`, '#ffd400');
     sfx.gold();
     fx.burst(wx, wy, wz, 14, { color: '#ffd400', speed: 3, up: 1, upVar: 2, life: 0.6, size: 0.45, g: -4 });
   } else {
     sfx.coin();
     fx.burst(wx, wy, wz, 4, { color: G.level.theme.accent, speed: 2, up: 1, upVar: 1.5, life: 0.35, size: 0.35 });
   }
-  const before = G.gpus - amount;
-  if (Math.floor(G.gpus / 250) > Math.floor(before / 250)) say('jensen', `${Math.floor(G.gpus / 250) * 250} GPUs! The more you buy, the more you save!`);
+  if (!G.meterFull && G.headUntil <= G.D) {
+    G.meter = Math.min(1, G.meter + 1 / Meta.meterNeed(save));
+    if (G.meter >= 1) {
+      G.meterFull = true; G.stats.meter++;
+      notice(`${Meta.ABILITIES[save.ability].icon} Power ready · double-tap`, '#19d3ff');
+      sfx.chip('epic'); vib(30);
+    }
+  }
+
 }
 
 function power(p, wx, wz) {
   world.takePower(p);
+  if (p.kind === 'gem') {
+    save.gems++; G.gemsRun++; Meta.persist(save);
+    pop('+1 💎 GEM', '#19d3ff', true); sfx.gold(); vib(30);
+    fx.burst(wx, (p.y0 ?? 1.2), wz, 24, { color: ['#19d3ff', '#ffffff'], speed: 4, up: 2, upVar: 3, life: 0.8, size: 0.45, g: -5 });
+    return;
+  }
   G.stats.powers++;
   if (p.kind === 'chip') { openChip(wx, wz); return; }
   givePower(p.kind);
@@ -235,19 +297,39 @@ function openChip(wx, wz) {
   sfx.chip(r.rarity); vib(r.rarity === 'legendary' ? [40, 40, 80] : 30);
   fx.burst(wx, 1.5, wz, r.rarity === 'legendary' ? 60 : 25, { color: [R.color, '#ffffff'], speed: 5, up: 3, upVar: 4, life: 1, size: 0.5, g: -6 });
   if (r.power) givePower(r.power);
+  if (r.gems) { save.gems += r.gems; G.gemsRun += r.gems; Meta.persist(save); pop(`+${r.gems} 💎`, '#19d3ff', true); }
   if (r.rarity === 'legendary') say('ace', 'LEGENDARY chip! Jackpot!');
   else if (r.rarity === 'epic') say('trump', 'Epic deal. Maybe the best deal ever.');
 }
 
+function useMeter() {
+  if (G.state !== 'play' || !G.meterFull) return;
+  G.meterFull = false; G.meter = 0;
+  givePower(save.ability);
+  fx.burst(jPos.x, 1.4, jPos.z, 30, { color: ['#19d3ff', '#ffffff'], speed: 5, up: 2, upVar: 3, life: 0.7, size: 0.4, g: -4 });
+}
+function useHead(kind) {
+  if (G.state !== 'play' || G.headOffer <= 0) return;
+  const key = kind === 'mega' ? 'megas' : 'heads';
+  if (save[key] <= 0) return;
+  save[key]--; Meta.persist(save);
+  G.headOffer = 0;
+  G.headUntil = G.D + (kind === 'mega' ? 2500 : 1000);
+  G.introT = 0; G.bossGap = 40;
+  pop(kind === 'mega' ? 'MEGA HEAD START!' : 'HEAD START!', '#ff9a2e', true);
+  say('elon', 'Hold on, we are skipping ahead!');
+  sfx.power(); vib(40);
+}
+
 // ---------- death, revive, cutscenes ----------
-const reviveCost = () => 250 * 2 ** G.revives;
+const reviveCost = () => Meta.saveMeCost(G.revives);
 function die(reason) {
   if (G.state !== 'play') return;
   vib([80, 40, 80]);
-  if (G.revives < 2 && save.bank >= reviveCost() && !BOT) {
+  if (G.revives < 4 && save.gems >= reviveCost() && !BOT) {
     G.state = 'revive'; G.pending = reason; G.reviveT = 5;
     ui.reviveCost.textContent = reviveCost().toLocaleString();
-    ui.reviveBank.textContent = save.bank.toLocaleString();
+    ui.reviveBank.textContent = save.gems.toLocaleString();
     ui.revive.hidden = false;
     return;
   }
@@ -255,7 +337,7 @@ function die(reason) {
 }
 function revive() {
   if (G.state !== 'revive') return;
-  save.bank -= reviveCost(); Meta.persist(save);
+  save.gems -= reviveCost(); Meta.persist(save);
   G.revives++;
   ui.revive.hidden = true;
   const r = G.pending;
@@ -272,6 +354,8 @@ function declineRevive() { if (G.state !== 'revive') return; ui.revive.hidden = 
 
 function startCut(type) {
   G.state = 'cut';
+  // nothing may stand between the front camera and the cast
+  if (type === 'caught' || type === 'win') for (const sg of [G.seg, G.prev, ...(G.seg.children ?? [])]) if (sg?.obsGroup) sg.obsGroup.visible = false;
   G.cut = { type, t: 0, step: 0 };
   ui.toast.classList.remove('show');
   if (type === 'caught') sfx.caught();
@@ -331,6 +415,13 @@ function updateCut(dt) {
 // ---------- bot (?bot) ----------
 function bot() {
   const seg = G.seg, v = G.speed;
+  if (G.meterFull) useMeter();
+  if (G.zip) {
+    // lean toward the next GPU on the cables
+    const it = seg.items.find((i) => !i.taken && i.s > G.s + 1 && i.s < G.s + 12);
+    if (it) G.lane = Math.round(it.x / LANE);
+    return;
+  }
   if (G.pw.rocket > 0) return;
   if (G.s >= seg.L - 1.2 && seg.children) { doTurn(pick(seg.children)); return; }
   for (const o of seg.obs) {
@@ -357,7 +448,10 @@ function updatePlay(dt) {
   if (G.comboT > 0 && (G.comboT -= dt) <= 0) { G.combo = 0; G.mult = 1; }
 
   const L = G.level;
-  const target = Math.min(L.max, L.base + G.D / 110) * (G.slowT > 0 ? 0.72 : 1) * (p.rocket > 0 ? 1.2 : 1);
+  if (G.headOffer > 0) G.headOffer -= dt;
+  const head = G.headUntil > G.D;
+  if (head) p.rocket = Math.max(p.rocket, 0.6);
+  const target = Math.min(L.max, L.base + G.D / 110) * (G.slowT > 0 ? 0.72 : 1) * (p.rocket > 0 ? 1.2 : 1) * (head ? 2.3 : 1) * (G.zip ? 1.2 : 1);
   G.speed += (target - G.speed) * Math.min(1, dt * 3);
   const ds = G.speed * dt;
   G.s += ds; G.D += ds; G.ph += ds * 0.85;
@@ -369,7 +463,16 @@ function updatePlay(dt) {
 
   const seg = G.seg;
   const overGap = seg.gaps.some(([a, b]) => G.s > a + 0.25 && G.s < b - 0.25);
-  if (p.rocket > 0) {
+  const z = seg.zip;
+  if (z && !G.zip && p.rocket <= 0 && G.s >= z.s0 - 1.4 && G.s < z.s1) {
+    G.zip = true; G.slideT = 0; G.stats.zips++; save.totals.zips++;
+    pop('ZIPLINE!', '#ffd400', true); sfx.jump(); vib(25);
+    say(pick(['trump', 'elon', 'ace']), pick(['Everybody grab on!', 'Hold on tight!', 'Wheee! Lean for the GPUs!']));
+  }
+  if (G.zip && (!z || G.s >= z.s1)) { G.zip = false; G.vy = -1; G.grounded = false; sfx.slide(); }
+  if (G.zip) {
+    G.y += (ZIP_Y - G.y) * Math.min(1, dt * 9); G.vy = 0; G.grounded = false;
+  } else if (p.rocket > 0) {
     G.y += (4.3 - G.y) * Math.min(1, dt * 3); G.vy = 0; G.grounded = false; G.slideT = 0;
     if (p.rocket < 0.05 && overGap) p.rocket = 0.3;
     if (G.s >= seg.L - 0.5 && seg.children) { doTurn(pick(seg.children)); return; }
@@ -391,7 +494,7 @@ function updatePlay(dt) {
     if (hit) {
       o.hit = true;
       if (p.jacket > 0 || p.rocket > 0) {
-        sfx.smash(); G.shake = 0.25; pop('SMASH!', '#9cff2e');
+        sfx.smash(); G.shake = 0.25;
         fx.burst(jPos.x, 1, jPos.z, 18, { tex: 'square', color: ['#555', '#888', '#ff3b3b'], speed: 5, up: 3, g: -14, life: 0.8, size: 0.25 });
       } else { stumble(); if (G.state !== 'play') return; }
     }
@@ -406,16 +509,17 @@ function updatePlay(dt) {
     if (mag ? d < 6.5 : (Math.abs(d) < 0.9 && Math.abs(it.x - G.x) < 0.95 && Math.abs(it.y - G.y - 0.9) < 1.2)) {
       world.takeItem(seg, i);
       world.point(seg, it.s, it.x, tmp);
-      addGpus(it.gold ? 25 : 1, it.gold, tmp.x, it.y, tmp.z);
+      addGpus(it.val ?? 1, it.gold, tmp.x, it.y, tmp.z);
     }
   }
   for (const pw of seg.powers) {
-    if (!pw.taken && Math.abs(pw.s - G.s) < 1.1 && Math.abs(pw.x - G.x) < 1.2 && G.y < 2.5) { world.point(seg, pw.s, pw.x, tmp); power(pw, tmp.x, tmp.z); }
+    if (!pw.taken && Math.abs(pw.s - G.s) < 1.1 && Math.abs(pw.x - G.x) < 1.2 && Math.abs((pw.y0 ?? 1.2) - 1.2 - G.y) < 1.6) { world.point(seg, pw.s, pw.x, tmp); power(pw, tmp.x, tmp.z); }
   }
 
   // chasers: close at the start and after a stumble, far away otherwise
   let gapT = 40;
   if (G.introT > 0) { G.introT -= dt; gapT = 4.6 + (3 - G.introT) * 6; }
+  if (G.zip || head) gapT = 40;
   if (G.stumbleT > 0) { G.stumbleT -= dt; gapT = 4.4 + (1 - G.stumbleT / 7) * 10; }
   G.bossGap += (gapT - G.bossGap) * Math.min(1, dt * (gapT < G.bossGap ? 6 : 1.2));
   if (G.stumbleT <= 0 && G.level.chasers.length > 1) G.catcher = G.D % 600 < 300 ? 'liz' : 'boss';
@@ -428,12 +532,12 @@ function updatePlay(dt) {
     missionCheck = 0.5;
     for (const m of Meta.wouldComplete(save, G.stats, G.missionShown)) {
       G.missionShown.add(m);
-      pop(`✓ ${Meta.missionText(m)}  +${m.reward}`, '#9cff2e', true);
+      notice(`✓ Objective complete · ${Meta.missionText(m)}`, '#9cff2e');
       sfx.chip('rare');
     }
   }
   G.banterT -= dt;
-  if (G.banterT <= 0) { G.banterT = 12 + Math.random() * 9; const w = pick(['trump', 'elon', 'ace']); say(w, pick(BANTER[w])); }
+  if (G.banterT <= 0) { G.banterT = 24 + Math.random() * 14; const w = pick(['trump', 'elon', 'ace']); say(w, pick(BANTER[w])); }
 }
 
 function pushHistory() {
@@ -480,17 +584,33 @@ function updateCast(dt) {
   jPos.y = G.y;
   jensen.root.position.copy(jPos);
   let mode = 'run';
-  if (G.pw.rocket > 0) mode = 'ride';
+  if (G.zip) { mode = 'hang'; jPos.y = CABLE_Y - jensen.hangH() * 0.96; jensen.root.position.y = jPos.y; }
+  else if (G.pw.rocket > 0) mode = 'ride';
   else if (G.stumbleAnim > 0) mode = 'stumble';
   else if (G.slideT > 0 && G.grounded) mode = 'slide';
   else if (!G.grounded) mode = 'jump';
   jensen.pose(mode, G.ph, t);
   jensen.setFx(G.pw.rocket > 0 ? 'rocket' : G.pw.jacket > 0 ? 'jacket' : null, t);
 
-  place(trump, 0.9, -1.5, dt);
-  place(elon, 0.9, 1.5, dt);
-  aceOff += ((G.x > 0.5 ? -2.4 : 2.4) - aceOff) * lerpK(3, dt);
-  place(ace, 2.0, aceOff, dt);
+  if (G.zip) {
+    // the whole team hangs on Jensen's cable, one after another
+    // Trump and Elon take the two other cables beside Jensen, Ace rides just ahead on his
+    const free = [-1, 0, 1].filter((l) => l !== G.lane);
+    [[ace, 2.6, G.x], [trump, 1.0, free[0] * LANE], [elon, 1.0, free[1] * LANE]].forEach(([ch, ahead, cx], i) => {
+      const sa = G.s + ahead, end = G.seg.zip?.s1 ?? 0;
+      world.point(G.seg, Math.min(sa, end + 1), cx, tmp);
+      const r = ch.root, k = lerpK(10, dt);
+      r.position.x += (tmp.x - r.position.x) * k; r.position.z += (tmp.z - r.position.z) * k;
+      const hy = sa < end ? CABLE_Y - ch.hangH() * 0.96 : 0;
+      r.position.y += (hy - r.position.y) * lerpK(8, dt);
+      ch.pose(sa < end ? 'hang' : 'run', i * 1.7, t);
+    });
+  } else {
+    place(trump, 0.9, -1.5, dt);
+    place(elon, 0.9, 1.5, dt);
+    aceOff += ((G.x > 0.5 ? -2.4 : 2.4) - aceOff) * lerpK(3, dt);
+    place(ace, 2.0, aceOff, dt);
+  }
   const show = G.bossGap < 24;
   const both = G.level.chasers.length > 1;
   for (const [ch, name, off] of [[liz, 'liz', both ? -0.9 : 0], [boss, 'boss', both ? 0.9 : 0]]) {
@@ -517,12 +637,21 @@ function updateCamera(dt) {
     G.yawCam = angLerp(G.yawCam, G.seg.theta, lerpK(G.state === 'cut' ? 2 : 6, dt));
     const fx_ = -Math.sin(G.yawCam), fz_ = -Math.cos(G.yawCam);
     const y = Math.max(-1, jPos.y);
-    pos = new THREE.Vector3(jPos.x - fx_ * back, up + y * 0.45, jPos.z - fz_ * back);
-    look = new THREE.Vector3(jPos.x + fx_ * 7, 1.1 + y * 0.55, jPos.z + fz_ * 7);
+    if (G.zip) {
+      // ride just under the cable, looking down the line of riders
+      pos = new THREE.Vector3(jPos.x - fx_ * (back + 1.5), CABLE_Y - 0.5, jPos.z - fz_ * (back + 1.5));
+      look = new THREE.Vector3(jPos.x + fx_ * 8, 2.6, jPos.z + fz_ * 8);
+    } else {
+      // flying on the rocket: rise above the ceiling arches (they top out at 5.7)
+      const cy = y > 2.5 ? Math.max(up + y * 0.45, y + 2.6) : up + y * 0.45;
+      pos = new THREE.Vector3(jPos.x - fx_ * back, cy, jPos.z - fz_ * back);
+      look = new THREE.Vector3(jPos.x + fx_ * 7, 1.1 + y * 0.55, jPos.z + fz_ * 7);
+    }
   }
   const k = lerpK(rate, dt);
   camPos.lerp(pos, k); camLook.lerp(look, k);
   camera.position.copy(camPos);
+  sky.position.x = camPos.x; sky.position.z = camPos.z;
   if (G.shake > 0) {
     G.shake -= dt;
     camera.position.x += (Math.random() - 0.5) * G.shake;
@@ -553,54 +682,85 @@ function update(dt) {
 
 // ---------- UI ----------
 const ui = {
-  hud: $('hud'), score: $('score'), gpus: $('gpus'), dist: $('dist'), powers: $('powers'), warn: $('warn'), combo: $('combo'),
-  levelBar: $('levelBar'), levelName: $('levelName'), levelFill: $('levelFill'),
+  hud: $('hud'), score: $('score'), gpus: $('gpus'), dist: $('dist'), powers: $('powers'), warn: $('warn'),
+  levelBar: $('levelBar'), levelName: $('levelName'), levelFill: $('levelFill'), mult: $('multBadge'),
+  meter: $('meter'), meterFill: $('meterFill'), meterIcon: $('meterIcon'), heads: $('heads'),
   menu: $('menu'), over: $('over'), win: $('win'), toast: $('toast'), toastName: $('toastName'), toastText: $('toastText'), toastImg: $('toastImg'),
-  pause: $('pauseMenu'), mute: $('mute'), pops: $('pops'), banner: $('banner'),
+  pause: $('pauseMenu'), pops: $('pops'), banner: $('banner'), sheet: $('sheet'),
   revive: $('revive'), reviveCost: $('reviveCost'), reviveBank: $('reviveBank'), reviveRing: $('reviveRing'),
-  daily: $('daily'),
 };
-const score = () => Math.floor(G.D) + G.points;
-function hideOverlays() { for (const id of ['menu', 'over', 'win', 'pauseMenu', 'revive', 'daily']) $(id).hidden = true; }
+const score = () => (Math.floor(G.D) + G.points) * G.scoreMult;
+function hideOverlays() { for (const id of ['menu', 'over', 'win', 'pauseMenu', 'revive', 'sheet']) $(id).hidden = true; }
 
 let lastHud = '';
 function hud() {
   if (!['play', 'cut', 'revive'].includes(G.state)) return;
   const pw = Object.entries(G.pw).filter(([, v]) => v > 0).map(([k, v]) => `${k}:${Math.ceil(v * 4)}`).join(',');
-  const key = `${score()}|${G.gpus}|${Math.floor(G.D)}|${pw}|${G.bossGap < 10}|${G.mult}|${G.combo}|${G.catcher}`;
+  const heads = G.headOffer > 0 && G.state === 'play';
+  const key = `${score()}|${G.gpus}|${Math.floor(G.D)}|${pw}|${G.bossGap < 10}|${G.mult}|${G.combo}|${G.catcher}|${Math.round(G.meter * 40)}|${G.meterFull}|${heads}`;
   if (key === lastHud) return;
   lastHud = key;
   ui.score.textContent = score().toLocaleString();
+  ui.mult.textContent = `x${G.scoreMult}`;
   ui.gpus.textContent = G.gpus.toLocaleString();
   ui.dist.textContent = `${Math.floor(G.D)} m`;
+  ui.meterFill.style.width = `${G.meter * 100}%`;
+  ui.meter.classList.toggle('full', G.meterFull);
+  ui.meterIcon.textContent = Meta.ABILITIES[save.ability].icon;
+  ui.heads.hidden = !heads;
+  if (heads) {
+    $('useHead').hidden = save.heads <= 0; $('headN').textContent = `x${save.heads}`;
+    $('useMega').hidden = save.megas <= 0; $('megaN').textContent = `x${save.megas}`;
+  }
   if (G.level.n) ui.levelFill.style.width = `${Math.min(100, (G.D / G.level.goal) * 100)}%`;
-  ui.powers.innerHTML = Object.entries(G.pw).filter(([, v]) => v > 0).map(([k, v]) =>
+  ui.powers.innerHTML = Object.entries(G.pw).filter(([, v]) => v > 0 && !(G.headUntil > G.D)).map(([k, v]) =>
     `<span class="chip"><i>${Meta.UPGRADES[k].icon}</i><s style="--p:${v / Meta.duration(save, k)}"></s></span>`).join('');
-  ui.combo.hidden = G.combo < 3;
-  ui.combo.textContent = `x${G.mult} · ${G.combo} combo`;
   ui.warn.classList.toggle('show', G.bossGap < 10 && G.state === 'play');
   ui.warn.textContent = `⚠ ${G.catcher === 'liz' ? 'LIZ' : 'THE BOSS'} IS RIGHT BEHIND YOU`;
 }
 
 function finishRun() {
   G.stats.gpus_run = G.gpus;
+  const before = save.missions.map((m) => ({ ...m, live: m.progress }));
   const done = Meta.trackMissions(save, G.stats);
   save.bank += G.gpus;
   save.runs++;
+  save.totals.runs++; save.totals.gpus += G.gpus; save.totals.dist += Math.floor(G.D);
   const s = score();
   const newBest = s > save.best;
   if (newBest) save.best = s;
   localStorage.setItem('rjr-best', save.best);
   Meta.persist(save);
-  return { s, newBest, done };
+  return { s, newBest, done, before };
 }
 function resultsHtml(r) {
-  return `<div class="earned">+${G.gpus.toLocaleString()} GPUs banked · Bank 💚 ${save.bank.toLocaleString()}</div>` +
-    r.done.map((m) => `<div class="mdone">✓ ${Meta.missionText(m)} <b>+${m.reward}${m.jackpot ? ' JACKPOT' : ''}</b></div>`).join('');
+  return `<div class="earned">+${G.gpus.toLocaleString()} GPUs banked · Bank 💚 ${save.bank.toLocaleString()}${G.gemsRun ? ` · +${G.gemsRun} 💎` : ''}</div>`;
+}
+// Objectives list: what this run finished (checked) and what's still open
+function objHtml(done = []) {
+  const rows = done.map((m) => `<div class="obj done"><i>✓</i><div><b>${Meta.missionText(m)}</b><small>+${m.reward} GPUs${m.jackpot ? ' · JACKPOT' : ''}</small></div></div>`);
+  for (const m of save.missions) {
+    const pct = Math.min(100, (m.progress / m.target) * 100);
+    rows.push(`<div class="obj"><i>${m.jackpot ? '★' : '○'}</i><div><b>${Meta.missionText(m)}</b><small>💚 ${m.reward}${m.jackpot ? ' · 3x JACKPOT' : ''}</small>
+      <span class="bar"><s style="width:${pct}%"></s></span></div><em>${Math.floor(Math.min(m.progress, m.target)).toLocaleString()}/${m.target.toLocaleString()}</em></div>`);
+  }
+  const m = Meta.multiplier(save);
+  rows.push(`<p class="hint">Score multiplier <b>x${m}</b> · every objective you finish adds +1</p>`);
+  return rows.join('');
+}
+// live objective progress for the pause screen (this run counted in)
+function liveObjHtml() {
+  return save.missions.map((m) => {
+    const v = G.stats?.[m.type] ?? 0;
+    const prog = ['gpus_run', 'dist_run', 'combo', 'clean'].includes(m.type) ? Math.max(m.progress, v) : m.progress + v;
+    const pct = Math.min(100, (prog / m.target) * 100);
+    return `<div class="obj${pct >= 100 ? ' done' : ''}"><i>${pct >= 100 ? '✓' : '○'}</i><div><b>${Meta.missionText(m)}</b><span class="bar"><s style="width:${pct}%"></s></span></div><em>${Math.floor(Math.min(prog, m.target)).toLocaleString()}/${m.target.toLocaleString()}</em></div>`;
+  }).join('');
 }
 
 function gameOver() {
   G.state = 'over';
+  ui.toast.classList.remove('show'); sayTimer = 0;
   const r = finishRun();
   const type = G.cut?.type ?? 'void';
   const caught = type === 'caught';
@@ -616,20 +776,33 @@ function gameOver() {
   art.className = scene ? 'scene' : 'over-art';
   $('overTitle').textContent = why[0];
   $('overSub').textContent = why[1];
-  $('overScore').textContent = r.s.toLocaleString();
+  countUp($('overScore'), r.s);
+  $('overMult').textContent = G.scoreMult > 1 ? `x${G.scoreMult} multiplier` : '';
   $('overGpus').textContent = G.gpus.toLocaleString();
   $('overDist').textContent = `${Math.floor(G.D)} m`;
   $('overBest').textContent = save.best.toLocaleString();
   $('newBest').hidden = !r.newBest;
   $('overResults').innerHTML = resultsHtml(r);
+  $('overObj').innerHTML = objHtml(r.done);
   $('again').textContent = G.level.n ? `RETRY LEVEL ${G.level.n}` : 'RUN AGAIN';
   ui.over.hidden = false; ui.hud.hidden = true;
   if (r.newBest) { sfx.fanfare(); fx.confetti(jPos.x, 3, jPos.z); }
+  if (r.done.length) setTimeout(() => { sfx.chip('epic'); vib(30); }, 500);
   renderMenu();
+}
+function countUp(el, to) {
+  const t0 = performance.now(), dur = Math.min(1200, 300 + to / 50);
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / dur);
+    el.textContent = Math.round(to * (1 - (1 - k) ** 3)).toLocaleString();
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 function levelWon() {
   G.state = 'won';
+  ui.toast.classList.remove('show'); sayTimer = 0;
   const L = G.level;
   const gotGpus = G.gpus >= L.gpuGoal, clean = G.stats.stumbles === 0;
   const stars = 1 + (gotGpus ? 1 : 0) + (clean ? 1 : 0);
@@ -643,7 +816,8 @@ function levelWon() {
   $('winSub').textContent = L.name;
   $('winStars').innerHTML = [0, 1, 2].map((i) => `<i class="${i < stars ? 'on' : ''}" style="--d:${0.3 + i * 0.35}s">★</i>`).join('');
   $('winHints').innerHTML = `<span class="ok">★ Finish</span><span class="${gotGpus ? 'ok' : ''}">★ ${L.gpuGoal} GPUs</span><span class="${clean ? 'ok' : ''}">★ No stumbles</span>`;
-  $('winResults').innerHTML = `<div class="earned">Level bonus +${bonus}</div>` + resultsHtml(r);
+  $('winResults').innerHTML = `<div class="earned">Level bonus +${bonus}</div>` + resultsHtml(r) +
+    r.done.map((m) => `<div class="mdone">✓ ${Meta.missionText(m)} <b>+${m.reward}${m.jackpot ? ' JACKPOT' : ''}</b></div>`).join('');
   const next = $('next');
   next.hidden = L.n >= Meta.LEVELS.length;
   next.textContent = `LEVEL ${L.n + 1} ▶`;
@@ -654,99 +828,128 @@ function levelWon() {
 
 let last = performance.now();
 function setPaused(p) {
-  if (p && G.state === 'play') { G.state = 'paused'; ui.pause.hidden = false; sfx.paused = true; }
+  if (p && G.state === 'play') { G.state = 'paused'; $('pauseObj').innerHTML = liveObjHtml(); ui.pause.hidden = false; sfx.paused = true; }
   else if (!p && G.state === 'paused') { G.state = 'play'; ui.pause.hidden = true; sfx.paused = false; last = performance.now(); }
 }
 function toMenu() { hideOverlays(); ui.hud.hidden = true; applyLevel(Meta.LEVELS[0]); newGame(true); renderMenu(); ui.menu.hidden = false; }
 
-// ---------- menu ----------
-let tab = 'play';
+// ---------- main menu + sheets ----------
 function renderMenu() {
   $('bank').textContent = save.bank.toLocaleString();
-  $('streak').textContent = save.streak || 1;
+  $('gems').textContent = save.gems.toLocaleString();
   $('best').textContent = save.best.toLocaleString();
-  const nextLevel = Math.min(save.unlocked, Meta.LEVELS.length);
-  $('playLevel').innerHTML = `PLAY<small>Level ${nextLevel} · ${Meta.LEVELS[nextLevel - 1].name}</small>`;
-  $('playLevel').dataset.level = nextLevel;
-  const totalStars = Object.values(save.stars).reduce((a, b) => a + b, 0);
-  $('starCount').textContent = `${totalStars}/${Meta.LEVELS.length * 3}`;
-  $('levels').innerHTML = Meta.LEVELS.map((L) => {
-    const locked = L.n > save.unlocked, s = save.stars[L.n] ?? 0;
-    return `<button class="lvl${locked ? ' locked' : ''}" data-level="${L.n}" style="--a:${L.theme.accent}" ${locked ? 'disabled' : ''}>
-      <b>${locked ? '🔒' : L.n}</b><span>${L.name}</span><em>${'★'.repeat(s)}${'☆'.repeat(3 - s)}</em></button>`;
-  }).join('');
-  $('missions').innerHTML = save.missions.map((m) => `<div class="mission">
-      <div><b>${Meta.missionText(m)}</b><small>Reward 💚 ${m.reward}${m.jackpot ? ' <i>3x JACKPOT</i>' : ''}</small></div>
-      <div class="bar"><s style="width:${Math.min(100, (m.progress / m.target) * 100)}%"></s></div>
-      <span>${Math.floor(Math.min(m.progress, m.target)).toLocaleString()}/${m.target.toLocaleString()}</span></div>`).join('') +
-    `<p class="hint">${save.missionsDone} missions done. Rewards are random, and some are 3x jackpots.</p>`;
-  $('shop').innerHTML = Object.entries(Meta.UPGRADES).map(([k, u]) => {
-    const lv = save.up[k], cost = Meta.UPGRADE_COST[lv], max = lv >= 5;
-    return `<div class="upg"><i>${u.icon}</i><div><b>${u.name}</b><small>${u.what}${u.base ? ` · ${Meta.duration(save, k).toFixed(1)}s` : ''}</small>
-      <div class="pips">${[0, 1, 2, 3, 4].map((i) => `<s class="${i < lv ? 'on' : ''}"></s>`).join('')}</div></div>
-      <button data-buy="${k}" ${max || save.bank < cost ? 'disabled' : ''}>${max ? 'MAX' : `💚 ${cost.toLocaleString()}`}</button></div>`;
-  }).join('');
-  for (const t of document.querySelectorAll('.tabs button')) t.classList.toggle('on', t.dataset.tab === tab);
-  for (const p of document.querySelectorAll('.panel')) p.hidden = p.dataset.panel !== tab;
+  const m = Meta.multiplier(save);
+  $('menuMult').textContent = `x${m}`;
+  $('menuMultNext').textContent = `Finish an objective for x${m + 1}`;
+  $('objBadge').textContent = save.missions.length;
+  if (!ui.sheet.hidden) renderSheet();
 }
-document.querySelector('.tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { tab = b.dataset.tab; renderMenu(); } });
-$('levels').addEventListener('click', (e) => { const b = e.target.closest('[data-level]'); if (b && !b.disabled) startRun(+b.dataset.level); });
-$('shop').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-buy]');
-  if (!b) return;
-  const k = b.dataset.buy, cost = Meta.UPGRADE_COST[save.up[k]];
-  if (save.bank < cost) return;
-  save.bank -= cost; save.up[k]++; Meta.persist(save);
-  sfx.unlock(); sfx.power(); vib(30);
-  renderMenu();
-});
-$('playLevel').addEventListener('click', () => startRun(+$('playLevel').dataset.level));
-$('endless').addEventListener('click', () => startRun(0));
 
-// daily streak + free chip with a slot-machine reveal
-function showDaily(d) {
-  $('dailyDay').textContent = `Day ${d.day} streak 🔥`;
-  $('dailyGpus').textContent = `+${d.gpus} GPUs`;
-  $('dailyDots').innerHTML = [1, 2, 3, 4, 5, 6, 7].map((i) => `<s class="${i <= Math.min(d.day, 7) ? 'on' : ''}">${i}</s>`).join('');
-  $('dailyReveal').textContent = '?';
-  $('dailyReveal').style.color = '';
-  $('dailyOpen').hidden = false; $('dailyClose').hidden = true;
-  ui.daily.hidden = false;
+let sheet = null, storeTab = 'powerups';
+function openSheet(name) { sheet = name; ui.sheet.hidden = false; renderSheet(); }
+function renderSheet() {
+  const title = { store: 'Store', objectives: 'Objectives', levels: 'Levels', stats: 'Stats', help: 'How to play', settings: 'Settings' }[sheet];
+  $('sheetTitle').textContent = title;
+  $('sBank').textContent = save.bank.toLocaleString();
+  $('sGems').textContent = save.gems.toLocaleString();
+  $('storeTabs').hidden = sheet !== 'store';
+  for (const t of $('storeTabs').children) t.classList.toggle('on', t.dataset.tab === storeTab);
+  const body = $('sheetBody');
+  const buy = (key, label, cost, disabled = false, gem = false) =>
+    `<button data-buy="${key}" ${disabled || (gem ? save.gems : save.bank) < cost ? 'disabled' : ''}>${label}</button>`;
+  if (sheet === 'store' && storeTab === 'powerups') {
+    body.innerHTML = `<p class="hint">Upgrade power-ups so they last longer.</p>` + Object.entries(Meta.UPGRADES).map(([k, u]) => {
+      const lv = save.up[k], cost = Meta.UPGRADE_COST[lv], max = lv >= 5;
+      return `<div class="upg"><i>${u.icon}</i><div><b>${u.name}</b><small>${u.what}${u.base ? ` · ${Meta.duration(save, k).toFixed(1)}s` : ''}</small>
+        <div class="pips">${[0, 1, 2, 3, 4].map((i) => `<s class="${i < lv ? 'on' : ''}"></s>`).join('')}</div></div>
+        ${buy(`up:${k}`, max ? 'MAX' : `💚 ${cost.toLocaleString()}`, cost, max)}</div>`;
+    }).join('');
+  } else if (sheet === 'store' && storeTab === 'abilities') {
+    const lv = save.meterUp, cost = Meta.METER_UP_COST[lv], max = lv >= 5;
+    body.innerHTML = `<p class="hint">Grab GPUs to fill the power meter, then double-tap (or press E) to fire your ability.</p>` +
+      Object.entries(Meta.ABILITIES).map(([k, a]) => {
+        const own = save.abilities.includes(k), on = save.ability === k;
+        return `<div class="upg${on ? ' sel' : ''}"><i>${a.icon}</i><div><b>${a.name}</b><small>${a.what}</small></div>
+          ${own ? `<button data-buy="ab:${k}" ${on ? 'disabled' : ''}>${on ? 'SELECTED' : 'SELECT'}</button>` : buy(`ab:${k}`, `💚 ${a.cost.toLocaleString()}`, a.cost)}</div>`;
+      }).join('') +
+      `<div class="upg"><i>⚡</i><div><b>Power Meter</b><small>Fills faster · ${Meta.meterNeed(save)} GPUs to fill</small>
+        <div class="pips">${[0, 1, 2, 3, 4].map((i) => `<s class="${i < lv ? 'on' : ''}"></s>`).join('')}</div></div>
+        ${buy('meter', max ? 'MAX' : `💚 ${cost.toLocaleString()}`, cost, max)}</div>`;
+  } else if (sheet === 'store') {
+    body.innerHTML = Object.entries(Meta.UTILITIES).map(([k, u]) => {
+      const have = k === 'gem' ? save.gems : k === 'head' ? save.heads : save.megas;
+      return `<div class="upg"><i>${u.icon}</i><div><b>${u.name}</b><small>${u.what}</small><small class="own">You have ${have}</small></div>
+        ${buy(`ut:${k}`, `💚 ${u.cost.toLocaleString()}`, u.cost)}</div>`;
+    }).join('');
+  } else if (sheet === 'objectives') {
+    body.innerHTML = objHtml();
+  } else if (sheet === 'levels') {
+    const totalStars = Object.values(save.stars).reduce((a, b) => a + b, 0);
+    body.innerHTML = `<p class="hint">Beat each level's distance. Stars: finish, grab the GPU target, no stumbles. <b>${totalStars}/${Meta.LEVELS.length * 3}</b></p><div class="levels">` +
+      Meta.LEVELS.map((L) => {
+        const locked = L.n > save.unlocked, st = save.stars[L.n] ?? 0;
+        return `<button class="lvl${locked ? ' locked' : ''}" data-level="${L.n}" style="--a:${L.theme.accent}" ${locked ? 'disabled' : ''}>
+          <b>${locked ? '🔒' : L.n}</b><span>${L.name}</span><em>${'★'.repeat(st)}${'☆'.repeat(3 - st)}</em></button>`;
+      }).join('') + '</div>';
+  } else if (sheet === 'stats') {
+    const T = save.totals;
+    body.innerHTML = `<div class="stats grid2">
+      <div><small>High score</small><b>${save.best.toLocaleString()}</b></div><div><small>Multiplier</small><b>x${Meta.multiplier(save)}</b></div>
+      <div><small>Runs</small><b>${T.runs.toLocaleString()}</b></div><div><small>Total distance</small><b>${T.dist.toLocaleString()} m</b></div>
+      <div><small>GPUs grabbed</small><b>${T.gpus.toLocaleString()}</b></div><div><small>Ziplines ridden</small><b>${T.zips.toLocaleString()}</b></div>
+      <div><small>Objectives</small><b>${save.missionsDone}</b></div><div><small>Level stars</small><b>${Object.values(save.stars).reduce((a, b) => a + b, 0)}</b></div></div>`;
+  } else if (sheet === 'settings') {
+    body.innerHTML = `<div class="upg"><i>${sfx.muted ? '🔇' : '🔊'}</i><div><b>Sound</b><small>Music and effects</small></div><button data-buy="mute">${sfx.muted ? 'TURN ON' : 'TURN OFF'}</button></div>`;
+  } else {
+    body.innerHTML = `<div class="help">
+      <p><kbd>←</kbd><kbd>→</kbd> or swipe: turn at junctions, change lanes, lean on ziplines</p>
+      <p><kbd>↑</kbd> or swipe up / tap: jump barriers and gaps</p>
+      <p><kbd>↓</kbd> or swipe down: slide under banners</p>
+      <p><kbd>E</kbd> or double-tap: fire your ability when the power meter is full</p>
+      <p>Stumble once and Liz closes in. Stumble again before she drops back and she bonks you.</p>
+      <p>Finish objectives to raise your score multiplier. Spend 💎 gems to save yourself after a crash.</p></div>`;
+  }
 }
-$('dailyOpen').addEventListener('click', () => {
+$('sheetClose').addEventListener('click', () => { ui.sheet.hidden = true; sheet = null; });
+$('storeTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { storeTab = b.dataset.tab; renderSheet(); } });
+for (const b of document.querySelectorAll('[data-sheet]')) b.addEventListener('click', () => { sfx.unlock(); openSheet(b.dataset.sheet); });
+$('multCard').addEventListener('click', () => openSheet('objectives'));
+$('settingsBtn').addEventListener('click', () => openSheet('settings'));
+$('sheetBody').addEventListener('click', (e) => {
+  const lv = e.target.closest('[data-level]');
+  if (lv && !lv.disabled) { startRun(+lv.dataset.level); return; }
+  const b = e.target.closest('[data-buy]');
+  if (!b || b.disabled) return;
+  const [kind, k] = b.dataset.buy.split(':');
   sfx.unlock();
-  $('dailyOpen').hidden = true;
-  const r = Meta.rollChip(save);
-  const order = ['common', 'rare', 'epic', 'legendary'];
-  const el = $('dailyReveal');
-  let i = 0, delay = 50;
-  const spin = () => {
-    const R = Meta.RARITY[order[i++ % 4]];
-    el.textContent = R.label; el.style.color = R.color;
-    sfx.tick();
-    delay *= 1.17;
-    if (delay < 420) { setTimeout(spin, delay); return; }
-    const F = Meta.RARITY[r.rarity];
-    el.textContent = `${F.label}! +${r.gpus} GPUs`; el.style.color = F.color;
-    el.classList.remove('land'); void el.offsetWidth; el.classList.add('land');
-    save.bank += r.gpus; Meta.persist(save); renderMenu();
-    sfx.chip(r.rarity); vib(40);
-    $('dailyClose').hidden = false;
-  };
-  spin();
+  if (kind === 'mute') { toggleMute(); renderSheet(); return; }
+  if (kind === 'up') { const c = Meta.UPGRADE_COST[save.up[k]]; if (save.bank < c) return; save.bank -= c; save.up[k]++; }
+  else if (kind === 'meter') { const c = Meta.METER_UP_COST[save.meterUp]; if (save.bank < c) return; save.bank -= c; save.meterUp++; }
+  else if (kind === 'ab') {
+    if (!save.abilities.includes(k)) { const c = Meta.ABILITIES[k].cost; if (save.bank < c) return; save.bank -= c; save.abilities.push(k); }
+    save.ability = k;
+  } else if (kind === 'ut') {
+    const c = Meta.UTILITIES[k].cost; if (save.bank < c) return; save.bank -= c;
+    if (k === 'gem') save.gems++; else if (k === 'head') save.heads++; else save.megas++;
+  }
+  Meta.persist(save);
+  sfx.power(); vib(30);
+  renderMenu(); renderSheet();
 });
-$('dailyClose').addEventListener('click', () => { ui.daily.hidden = true; });
+$('playBtn').addEventListener('click', () => startRun(0));
 
 // ---------- input ----------
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' '].includes(k)) e.preventDefault();
   if (G.state === 'revive') { if (k === 'enter' || k === ' ') revive(); if (k === 'escape') declineRevive(); return; }
-  if (G.state === 'menu') { if (k === 'enter' && ui.daily.hidden) startRun(+$('playLevel').dataset.level); return; }
+  if (G.state === 'menu') { if (k === 'enter' && ui.sheet.hidden) startRun(0); if (k === 'escape') ui.sheet.hidden = true; return; }
   if (G.state === 'over') { if (k === 'enter' || k === ' ') $('again').click(); return; }
   if (G.state === 'won') { if (k === 'enter' || k === ' ') $(G.level.n < Meta.LEVELS.length ? 'next' : 'winMenu').click(); return; }
   if (k === 'p' || k === 'escape') { setPaused(G.state === 'play'); return; }
   if (k === 'm') { toggleMute(); return; }
+  if (k === 'e' || k === 'shift') { useMeter(); return; }
+  if (k === 'h') { useHead(save.megas > 0 ? 'mega' : 'head'); return; }
   if (k === 'arrowleft' || k === 'a') steer('L');
   else if (k === 'arrowright' || k === 'd') steer('R');
   else if (k === 'arrowup' || k === 'w' || k === ' ') jump();
@@ -763,17 +966,25 @@ canvas.addEventListener('touchmove', (e) => {
 }, { passive: true });
 canvas.addEventListener('touchend', () => {
   // a quick tap (no swipe) also jumps: easier than swiping up on small phones
-  if (touch && !touch.done && performance.now() - touch.at < 250 && G.state === 'play') jump();
+  if (touch && !touch.done && performance.now() - touch.at < 250 && G.state === 'play') {
+    const now = performance.now();
+    if (G.meterFull && now - G.lastTap < 320) useMeter(); else jump();
+    G.lastTap = now;
+  }
   touch = null;
 }, { passive: true });
 
 function toggleMute() {
   sfx.setMuted(!sfx.muted);
   localStorage.setItem('rjr-mute', sfx.muted ? '1' : '0');
-  ui.mute.textContent = sfx.muted ? '🔇' : '🔊';
+  $('pauseMute').textContent = sfx.muted ? 'Sound: off' : 'Sound: on';
 }
-ui.mute.textContent = sfx.muted ? '🔇' : '🔊';
-ui.mute.addEventListener('click', toggleMute);
+$('pauseMute').textContent = sfx.muted ? 'Sound: off' : 'Sound: on';
+$('pauseMute').addEventListener('click', toggleMute);
+$('meter').addEventListener('click', useMeter);
+$('useHead').addEventListener('click', () => useHead('head'));
+$('useMega').addEventListener('click', () => useHead('mega'));
+$('overStore').addEventListener('click', () => { toMenu(); storeTab = 'powerups'; openSheet('store'); });
 $('again').addEventListener('click', () => startRun(G.level.n));
 $('overMenu').addEventListener('click', toMenu);
 $('winMenu').addEventListener('click', toMenu);
@@ -799,8 +1010,6 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) setPa
 applyLevel(Meta.LEVELS[0]);
 newGame(true);
 renderMenu();
-const daily = Meta.checkDaily(save);
-if (daily && !BOT) showDaily(daily);
 let slowFor = 0;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -826,5 +1035,6 @@ window.__save = save;
 window.__sim = (sec) => { for (let i = 0; i < sec * 60; i++) { if (G.state === 'paused') break; update(1 / 60); } hud(); renderer.render(scene, camera); return { state: G.state, D: Math.floor(G.D), gpus: G.gpus, cut: G.cut?.type ?? '' }; };
 window.__bot = (on = true) => { BOT = on; };
 window.__start = startRun;
+window.__sheet = openSheet;
 window.__die = (r) => { if (r === 'caught') { G.stumbleT = 1; stumble(); } else die(r); };
 document.body.classList.add('ready');

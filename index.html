@@ -13,7 +13,7 @@
 <meta property="og:image" content="https://alps-is-core.github.io/run-jensen-run/art/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏃</text></svg>">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=1796445583">
 <link rel="modulepreload" href="vendor/three.module.min.js">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 </head>
@@ -23,107 +23,100 @@
 <div id="hud" hidden>
   <div id="levelBar"><span id="levelName"></span><div class="track"><s id="levelFill"></s></div></div>
   <div class="hud-left">
-    <div id="score">0</div>
+    <div class="scoreline"><div id="score">0</div><span id="multBadge" class="mult">x1</span></div>
     <div id="dist">0 m</div>
+    <button id="meter" class="meter" aria-label="Power meter"><i id="meterIcon">🧥</i><span class="mtrack"><s id="meterFill"></s></span></button>
     <div id="powers"></div>
   </div>
   <div class="hud-right">
     <div class="gpu-count"><span class="gpu-ic"></span><span id="gpus">0</span></div>
     <button id="pauseBtn" class="icon-btn" aria-label="Pause">❚❚</button>
   </div>
-  <div id="combo" hidden></div>
+  <div id="notice"></div>
+  <div id="heads" hidden><button id="useHead" class="headbtn">🚀 Head Start <b id="headN"></b></button><button id="useMega" class="headbtn mega">☄️ Mega <b id="megaN"></b></button></div>
   <div id="warn">⚠ LIZ IS RIGHT BEHIND YOU</div>
 </div>
 
 <div id="toast"><img id="toastImg" alt=""><div><b id="toastName"></b><span id="toastText"></span></div></div>
 <div id="pops"></div>
 <div id="banner"><b></b><span></span></div>
-<button id="mute" class="icon-btn" aria-label="Sound on or off">🔊</button>
 
-<div id="menu" class="overlay">
-  <div class="card menu-card">
-    <div class="topbar">
+<div id="menu" class="screen">
+  <header class="mtop">
+    <button id="multCard" class="multcard"><b id="menuMult">x1</b><span>Score multiplier</span><small id="menuMultNext"></small></button>
+    <div class="wallet">
       <span class="pill">💚 <b id="bank">0</b></span>
-      <span class="pill">🔥 <b id="streak">1</b></span>
-      <span class="pill">🏆 <b id="best">0</b></span>
+      <span class="pill">💎 <b id="gems">0</b></span>
+      <button id="settingsBtn" class="pill round" aria-label="Settings">⚙️</button>
     </div>
+  </header>
+  <div class="logo">
     <h1><span>RUN</span> JENSEN <span>RUN</span></h1>
     <p class="tag">Grab the GPUs. Dodge the red tape. Outrun Liz.</p>
-    <div class="roster">
-      <figure><img src="assets/fronts/jensen.webp" alt=""><figcaption>Jensen</figcaption></figure>
-      <figure><img src="assets/fronts/trump.webp" alt=""><figcaption>Trump</figcaption></figure>
-      <figure><img src="assets/fronts/elon.webp" alt=""><figcaption>Elon</figcaption></figure>
-      <figure><img src="assets/fronts/ace.webp" alt=""><figcaption>Ace</figcaption></figure>
-      <figure class="boss"><img src="assets/fronts/liz.webp" alt=""><figcaption>Liz</figcaption></figure>
-      <figure class="boss"><img src="assets/fronts/boss.webp" alt=""><figcaption>The Boss</figcaption></figure>
-    </div>
-    <nav class="tabs">
-      <button data-tab="play" class="on">Play</button>
-      <button data-tab="levels">Levels</button>
-      <button data-tab="missions">Missions</button>
-      <button data-tab="shop">Upgrades</button>
-    </nav>
-    <section class="panel" data-panel="play">
-      <button id="playLevel" class="big" data-level="1">PLAY</button>
-      <button id="endless" class="ghost">Endless mode</button>
-      <div class="controls">
-        <span><kbd>←</kbd><kbd>→</kbd> turn / lane</span><span><kbd>↑</kbd> jump</span><span><kbd>↓</kbd> slide</span>
-        <span class="touch">Swipe to turn, jump and slide. Tap to jump.</span>
-      </div>
-    </section>
-    <section class="panel" data-panel="levels" hidden>
-      <p class="hint">Stars: finish, grab the GPU target, and finish without stumbling. <b id="starCount"></b></p>
-      <div id="levels" class="levels"></div>
-    </section>
-    <section class="panel" data-panel="missions" hidden><div id="missions"></div></section>
-    <section class="panel" data-panel="shop" hidden>
-      <p class="hint">Spend your banked GPUs. Power-ups last longer with each level.</p>
-      <div id="shop"></div>
-    </section>
+    <p class="bestline">🏆 Best <b id="best">0</b></p>
   </div>
+  <nav class="mbottom">
+    <button class="side" data-sheet="store"><i>🛒</i>Store</button>
+    <button id="playBtn" class="play">PLAY</button>
+    <button class="side" data-sheet="objectives"><i>🎯</i>Objectives<em id="objBadge"></em></button>
+  </nav>
+  <nav class="mlinks">
+    <button data-sheet="levels">🗺️ Levels</button>
+    <button data-sheet="stats">📊 Stats</button>
+    <button data-sheet="help">❓ How to play</button>
+  </nav>
   <p class="legal">Unofficial fan parody. Not affiliated with or endorsed by NVIDIA or anyone depicted. <a href="https://github.com/Alps-is-Core/run-jensen-run" target="_blank" rel="noopener">Open source (MIT)</a></p>
 </div>
 
+<div id="sheet" class="overlay" hidden>
+  <div class="card sheet">
+    <header class="sheethead"><h2 id="sheetTitle"></h2><button id="sheetClose" class="icon-btn" aria-label="Close">✕</button></header>
+    <div class="walletline">💚 <b id="sBank"></b> &nbsp; 💎 <b id="sGems"></b></div>
+    <nav id="storeTabs" class="tabs">
+      <button data-tab="powerups" class="on">Power-ups</button>
+      <button data-tab="abilities">Abilities</button>
+      <button data-tab="utilities">Utilities</button>
+    </nav>
+    <div id="sheetBody"></div>
+  </div>
+</div>
+
 <div id="pauseMenu" class="overlay" hidden>
-  <div class="card small"><h2>Paused</h2><button id="resume" class="big">RESUME</button><button id="quit" class="ghost">Quit to menu</button></div>
+  <div class="card small">
+    <h2>Paused</h2>
+    <div id="pauseObj" class="objlist"></div>
+    <button id="resume" class="big">RESUME</button>
+    <div class="row"><button id="pauseMute" class="ghost">Sound</button><button id="quit" class="ghost">Quit run</button></div>
+  </div>
 </div>
 
 <div id="revive" class="overlay" hidden>
-  <div class="card small">
+  <div class="card small saveme">
     <div id="reviveRing" class="ring"><img src="assets/fronts/jensen.webp" alt=""></div>
-    <h2>Second chance?</h2>
-    <p class="tag">Spend 💚 <b id="reviveCost">250</b> GPUs to keep running. You have <span id="reviveBank"></span>.</p>
-    <button id="reviveYes" class="big">REVIVE</button>
+    <h2>SAVE ME!</h2>
+    <button id="reviveYes" class="big gem">SAVE ME 💎 <b id="reviveCost">1</b></button>
+    <p class="tag">You have 💎 <span id="reviveBank"></span></p>
     <button id="reviveNo" class="ghost">No thanks</button>
   </div>
 </div>
 
-<div id="daily" class="overlay" hidden>
-  <div class="card small">
-    <h2 id="dailyDay">Day 1 streak 🔥</h2>
-    <p class="tag">Daily bonus <b id="dailyGpus"></b>. Come back tomorrow for more.</p>
-    <div id="dailyDots" class="dots"></div>
-    <div class="chipbox"><span class="giftbox">🎁</span><div id="dailyReveal">?</div></div>
-    <button id="dailyOpen" class="big">OPEN FREE CHIP</button>
-    <button id="dailyClose" class="big" hidden>LET'S RUN</button>
-  </div>
-</div>
-
 <div id="over" class="overlay" hidden>
-  <div class="card">
+  <div class="card results">
     <img id="overArt" class="over-art" src="assets/fronts/liz.webp" alt="">
-    <div id="newBest" class="newbest" hidden>NEW BEST!</div>
     <h2 id="overTitle"></h2>
     <p id="overSub" class="tag"></p>
+    <div id="newBest" class="newbest" hidden>NEW HIGH SCORE!</div>
+    <div class="bigscore"><small>Score</small><b id="overScore"></b><em id="overMult"></em></div>
     <div class="stats">
-      <div><small>Score</small><b id="overScore"></b></div>
       <div><small>GPUs</small><b id="overGpus"></b></div>
       <div><small>Distance</small><b id="overDist"></b></div>
       <div><small>Best</small><b id="overBest"></b></div>
     </div>
     <div id="overResults" class="results"></div>
+    <h3 class="objhead">Objectives</h3>
+    <div id="overObj" class="objlist"></div>
     <button id="again" class="big">RUN AGAIN</button>
-    <div class="row"><button id="overMenu" class="ghost">Menu</button><button id="share" class="ghost">Share score</button></div>
+    <div class="row three"><button id="overMenu" class="ghost">Menu</button><button id="overStore" class="ghost">Store</button><button id="share" class="ghost">Share</button></div>
   </div>
 </div>
 
@@ -141,6 +134,6 @@
 </div>
 
 <div id="loading"><b>RUN JENSEN RUN</b><div class="lb"><s id="loadBar"></s></div></div>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=1796445583"></script>
 </body>
 </html>

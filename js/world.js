@@ -1,9 +1,11 @@
 // Endless data-center track: straight segments that end in a left, right or
 // T junction. Each segment is built once into a few merged meshes.
 import * as THREE from 'three';
-import { Builder, MAT, canvasTex } from './builder.js';
+import { Builder, MAT, canvasTex } from './builder.js?v=1796445583';
 
 export const W = 7, HALF = 3.5, LANE = 2.1;
+export const CABLE_Y = 5.3;   // zipline cable height
+export const ZIP_Y = 2.9;     // Jensen's feet while hanging
 const GREEN = '#76b900';
 // heading index: 0 north (-Z), 1 east (+X), 3 west (-X). We never head south,
 // so the track can never loop back over itself.
@@ -94,6 +96,7 @@ const POWER = {
   deal: { emoji: '🤝', ring: '#ffd400' },
   magnet: { emoji: '🧲', ring: '#ff4d6d' },
   chip: { emoji: '🎁', ring: '#b36bff' },
+  gem: { emoji: '💎', ring: '#19d3ff' },
 };
 const powerMats = {};
 for (const [k, v] of Object.entries(POWER)) {
@@ -111,9 +114,9 @@ export class World {
   constructor(scene) {
     this.scene = scene;
     this.segments = new Set();
-    this.lastPowerD = 0; this.lastChipD = 0;
+    this.lastPowerD = 0; this.lastChipD = 0; this.lastZipD = 0; this.lastGemD = 0;
     this.theme = { accent: '#76b900', rack: '#1d2127', led: '#3fa9ff', dim: '#20380f' };
-    this.bias = 0; this.goldChance = 0.02; this.powerGap = 320;
+    this.bias = 0; this.goldChance = 0.02; this.powerGap = 320; this.valueLv = 0;
     this._c = new THREE.Color();
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler();
     this._p = new THREE.Vector3(); this._s = new THREE.Vector3();
@@ -124,7 +127,7 @@ export class World {
 
   reset() {
     for (const s of [...this.segments]) this.dispose(s);
-    this.lastPowerD = 0; this.lastChipD = 120 + Math.random() * 200;
+    this.lastPowerD = 0; this.lastChipD = 120 + Math.random() * 200; this.lastZipD = 0; this.lastGemD = 300 + Math.random() * 500;
     const first = this.make(0, 0, 0, 0, true);
     this.ensureChildren(first);
     return first;
@@ -132,9 +135,13 @@ export class World {
 
   make(dir, sx, sz, D0, first = false) {
     const [dx, dz] = DIRS[dir];
+    // now and then a zipline carries the whole team over a chasm
+    const zip = !first && D0 > 220 && D0 - this.lastZipD > 450 && Math.random() < 0.45;
+    if (zip) this.lastZipD = D0;
+    const L = first ? 95 : zip ? Math.round(rand(88, 104)) : Math.round(rand(55, 92));
     const seg = {
       dir, theta: THETA[dir], d: { x: dx, z: dz }, r: { x: -dz, z: dx }, S: { x: sx, z: sz },
-      L: first ? 95 : Math.round(rand(55, 92)), D0, first,
+      L, D0, first, zip: zip ? { s0: 18, s1: L - HALF - 15 } : null,
       turn: dir === 0 ? pick(['L', 'R', 'T']) : dir === 1 ? 'L' : 'R',
       obs: [], gaps: [], items: [], powers: [], banners: [], children: null, side: null, geos: [],
     };
@@ -167,8 +174,27 @@ export class World {
     const L = seg.L;
     let s = seg.first ? 42 : 17;
     const end = L - HALF - 13;
+    if (seg.zip) {
+      const { s0, s1 } = seg.zip;
+      seg.gaps.push([s0, s1]);
+      this.coinLine(seg, 6, 0.9, 0, 5, 2);
+      // a weaving trail of GPUs along the cables; lean to grab them
+      let lane = 0;
+      for (let z = s0 + 4; z < s1 - 3; z += 1.8) {
+        if (Math.random() < 0.12) lane = Math.max(-1, Math.min(1, lane + (Math.random() < 0.5 ? -1 : 1)));
+        seg.items.push(this.gpu(z, lane * LANE, ZIP_Y + 0.9, 3));
+      }
+      if (seg.D0 - this.lastGemD > 500) { this.lastGemD = seg.D0; seg.powers.push({ s: (s0 + s1) / 2, x: (((Math.random() * 3) | 0) - 1) * LANE, y: ZIP_Y + 1.1, kind: 'gem', taken: false }); }
+      s = s1 + 7;
+    }
     while (s < end) {
       const D = seg.D0 + s;
+      if (D - this.lastGemD > 1100 && Math.random() < 0.25) {
+        this.lastGemD = D;
+        seg.powers.push({ s, x: pick([-1, 0, 1]) * LANE, kind: 'gem', taken: false });
+        s += 12;
+        continue;
+      }
       const diff = Math.min(1, (D + this.bias) / 2600);
       const lane = pick([-1, 0, 1]);
       if (D - this.lastChipD > 380 && Math.random() < 0.35) {
@@ -219,20 +245,27 @@ export class World {
     }
     seg.obs.sort((a, b) => a.s0 - b.s0);
   }
+  // GPU worth: gold 25 (rare), and with the GPU Value upgrade, red 2 and blue 3
+  gpu(s, x, y, goldK = 1) {
+    const r = Math.random();
+    const gold = r < this.goldChance * goldK;
+    const val = gold ? 25 : r < 0.03 * this.valueLv ? 3 : r < 0.09 * this.valueLv ? 2 : 1;
+    return { s, x, y, taken: false, gold, val };
+  }
   coinLine(seg, s, y, lane, n, step) {
-    for (let i = 0; i < n; i++) seg.items.push({ s: s + i * step, x: lane * LANE, y, taken: false, gold: Math.random() < this.goldChance });
+    for (let i = 0; i < n; i++) seg.items.push(this.gpu(s + i * step, lane * LANE, y));
   }
   coinArc(seg, mid, lane) {
     for (let i = -3; i <= 3; i++) {
       const k = i / 3;
-      seg.items.push({ s: mid + i * 1.6, x: lane * LANE, y: 0.9 + 1.35 * (1 - k * k), taken: false, gold: Math.random() < this.goldChance });
+      seg.items.push(this.gpu(mid + i * 1.6, lane * LANE, 0.9 + 1.35 * (1 - k * k)));
     }
   }
 
   // ---------- meshes ----------
   build(seg) {
     const GREEN = this.theme.accent, RACK = this.theme.rack;
-    const b = new Builder(), g = new Builder();
+    const b = new Builder(), g = new Builder(), ob = new Builder(), og = new Builder();
     const L = seg.L, a0 = seg.first ? -18 : HALF, a1 = L + HALF;
     const hasL = seg.turn !== 'R', hasR = seg.turn !== 'L';
 
@@ -276,6 +309,7 @@ export class World {
     if (!hasL) for (let s = L - HALF - 0.1; s < L + HALF + 0.2; s += 1.25) this.rack(b, g, -(HALF + 0.75), s, -1);
     // arches
     for (let s = a0 + 9; s < L - HALF - 2; s += 18) {
+      if (seg.zip && s > seg.zip.s0 - 4 && s < seg.zip.s1 + 4) continue;   // keep the zipline sky clear
       b.box(0.7, 5.4, 0.7, -(HALF + 0.6), 2.7, -s, '#262b33');
       b.box(0.7, 5.4, 0.7, HALF + 0.6, 2.7, -s, '#262b33');
       b.box(W + 2.1, 0.6, 0.8, 0, 5.4, -s, '#262b33');
@@ -284,27 +318,42 @@ export class World {
       g.box(0.08, 4.6, 0.08, HALF + 0.23, 2.6, -s, GREEN);
     }
 
+    if (seg.zip) {
+      const { s0, s1 } = seg.zip, cy = CABLE_Y;
+      for (const ts of [s0 - 1.2, s1 + 1.2]) {
+        for (const x of [-(HALF + 0.35), HALF + 0.35]) b.box(0.45, cy + 0.9, 0.45, x, (cy + 0.9) / 2, -ts, '#3a3f47');
+        b.box(W + 1.3, 0.4, 0.5, 0, cy + 0.55, -ts, '#3a3f47');
+        g.box(W + 0.6, 0.08, 0.52, 0, cy + 0.32, -ts, '#ffd400');
+      }
+      const len = s1 - s0 + 2.4, mid = -(s0 + s1) / 2;
+      for (const l of [-1, 0, 1]) {
+        b.box(0.07, 0.07, len, l * LANE, cy, mid, '#9aa3ad');
+        g.box(0.03, 0.03, len, l * LANE, cy + 0.05, mid, this.theme.accent);
+      }
+      seg.banners.push({ text: 'ZIPLINE AHEAD', s: s0 - 1.2, y: cy + 1.25, keep: true });
+    }
+
     // obstacles
     for (const o of seg.obs) {
       if (o.type === 'low') {
         const z = -(o.s0 + 0.3), n = 10, w = (W - 0.5) / n;
-        b.box(W - 0.5, 0.72, 0.6, 0, 0.36, z, '#30353d');
-        for (let i = 0; i < n; i++) b.box(w, 0.16, 0.02, -(W - 0.5) / 2 + w * (i + 0.5), 0.58, -o.s0 + 0.011, i % 2 ? '#111' : '#f5c400');
-        for (const x of [-2.4, 0, 2.4]) g.box(0.14, 0.08, 0.14, x, 0.76, z, '#ff3b3b');
+        ob.box(W - 0.5, 0.72, 0.6, 0, 0.36, z, '#30353d');
+        for (let i = 0; i < n; i++) ob.box(w, 0.16, 0.02, -(W - 0.5) / 2 + w * (i + 0.5), 0.58, -o.s0 + 0.011, i % 2 ? '#111' : '#f5c400');
+        for (const x of [-2.4, 0, 2.4]) og.box(0.14, 0.08, 0.14, x, 0.76, z, '#ff3b3b');
       } else if (o.type === 'high') {
         const z = -(o.s0 + 0.25);
-        b.box(0.4, 2.7, 0.4, -(HALF - 0.25), 1.35, z, '#2a2f37');
-        b.box(0.4, 2.7, 0.4, HALF - 0.25, 1.35, z, '#2a2f37');
-        b.box(W, 0.9, 0.5, 0, 1.7, z, '#2a2f37');
-        g.box(W - 0.8, 0.05, 0.52, 0, 1.25, z, '#ff3b3b');
+        ob.box(0.4, 2.7, 0.4, -(HALF - 0.25), 1.35, z, '#2a2f37');
+        ob.box(0.4, 2.7, 0.4, HALF - 0.25, 1.35, z, '#2a2f37');
+        ob.box(W, 0.9, 0.5, 0, 1.7, z, '#2a2f37');
+        og.box(W - 0.8, 0.05, 0.52, 0, 1.25, z, '#ff3b3b');
         seg.banners.push({ text: o.text, s: o.s0 });
       } else if (o.type === 'block') {
         for (const l of o.lanes) {
           const x = l * LANE, z = -(o.s0 + 0.45);
-          b.box(1.75, 2.3, 0.9, x, 1.15, z, '#2b2f36');
-          b.box(1.77, 0.08, 0.92, x, 2.3, z, '#3a4049');
-          for (let k = 0; k < 5; k++) g.box(1.4, 0.05, 0.02, x, 0.45 + k * 0.36, -o.s0 + 0.011, k % 2 ? '#ff8a1f' : '#ff3b3b');
-          g.box(0.3, 0.12, 0.3, x, 2.4, z, '#ff2a2a');
+          ob.box(1.75, 2.3, 0.9, x, 1.15, z, '#2b2f36');
+          ob.box(1.77, 0.08, 0.92, x, 2.3, z, '#3a4049');
+          for (let k = 0; k < 5; k++) og.box(1.4, 0.05, 0.02, x, 0.45 + k * 0.36, -o.s0 + 0.011, k % 2 ? '#ff8a1f' : '#ff3b3b');
+          og.box(0.3, 0.12, 0.3, x, 2.4, z, '#ff2a2a');
         }
       }
     }
@@ -315,12 +364,21 @@ export class World {
     const solid = b.geometry(), glow = g.geometry();
     seg.geos.push(solid, glow, fg);
     group.add(new THREE.Mesh(fg, floorMat), new THREE.Mesh(solid, MAT.solid), new THREE.Mesh(glow, MAT.glow));
+    // obstacles live in their own group so cutscenes can hide them
+    const obsGroup = new THREE.Group();
+    if (seg.obs.length) {
+      const os = ob.geometry(), oglow = og.geometry();
+      seg.geos.push(os, oglow);
+      obsGroup.add(new THREE.Mesh(os, MAT.solid), new THREE.Mesh(oglow, MAT.glow));
+    }
+    group.add(obsGroup);
+    seg.obsGroup = obsGroup;
 
     for (const bn of seg.banners) {
       const m = new THREE.Mesh(PLANE, bannerMat(bn.text));
       m.scale.set(W - 1.1, 0.72, 1);
-      m.position.set(0, 1.7, -bn.s + 0.012);
-      group.add(m);
+      m.position.set(0, bn.y ?? 1.7, -bn.s + 0.012 + (bn.keep ? 0.25 : 0));
+      (bn.keep ? group : obsGroup).add(m);
     }
     const sign = new THREE.Mesh(PLANE, arrowMat(seg.turn));
     sign.scale.set(3.2, 3.2, 1);
@@ -335,7 +393,8 @@ export class World {
       const inst = new THREE.InstancedMesh(gpuGeo, gpuMat, seg.items.length);
       inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       inst.frustumCulled = false;
-      seg.items.forEach((it, i) => inst.setColorAt(i, it.gold ? this._c.setRGB(3.2, 2.3, 0.35) : this._c.setRGB(1, 1, 1)));
+      seg.items.forEach((it, i) => inst.setColorAt(i, it.gold ? this._c.setRGB(3.2, 2.3, 0.35)
+        : it.val === 3 ? this._c.setRGB(0.5, 1.3, 3.2) : it.val === 2 ? this._c.setRGB(3, 0.5, 0.45) : this._c.setRGB(1, 1, 1)));
       inst.instanceColor.needsUpdate = true;
       group.add(inst);
       seg.inst = inst;
@@ -343,7 +402,8 @@ export class World {
     for (const p of seg.powers) {
       const sp = new THREE.Sprite(powerMats[p.kind]);
       sp.scale.setScalar(p.kind === 'chip' ? 1.7 : 1.4);
-      sp.position.set(p.x, 1.2, -p.s);
+      p.y0 = p.y ?? 1.2;
+      sp.position.set(p.x, p.y0, -p.s);
       group.add(sp);
       p.sprite = sp;
     }
@@ -393,7 +453,7 @@ export class World {
         seg.inst.setMatrixAt(i, _m);
       }
       seg.inst.instanceMatrix.needsUpdate = true;
-      for (const p of seg.powers) if (!p.taken) p.sprite.position.y = 1.2 + Math.sin(t * 3) * 0.15;
+      for (const p of seg.powers) if (!p.taken) p.sprite.position.y = p.y0 + Math.sin(t * 3) * 0.15;
     }
   }
 

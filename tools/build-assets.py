@@ -29,6 +29,13 @@ for f in sorted((ROOT / "art/scenes").glob("*.webp")):
     dst.parent.mkdir(parents=True, exist_ok=True)
     im.save(dst, "WEBP", quality=78, method=6)
     total += dst.stat().st_size
+for f in sorted((ROOT / "art/sky").glob("*.webp")):
+    im = Image.open(f).convert("RGB")
+    im.thumbnail((2048, 2048))
+    dst = ROOT / "assets/sky" / f.name
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    im.save(dst, "WEBP", quality=74, method=6)
+    total += dst.stat().st_size
 # ChatGPT's second run step is nearly identical to the first, so mirror step A
 # (swaps the legs) for everyone whose outfit is symmetric. Liz keeps her pair so
 # the gavel stays in her right hand.

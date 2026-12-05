@@ -1,7 +1,7 @@
 // The six characters as camera-facing sprites drawn with ChatGPT.
 // Each has: root (Object3D), pose(mode, phase, t), setFx(kind, t), has(frame).
 import * as THREE from 'three';
-import { Builder, MAT, canvasTex } from './builder.js';
+import { Builder, MAT, canvasTex } from './builder.js?v=1796445583';
 
 const CORE = ['runA', 'runB', 'jump', 'slide'];
 const EXTRA = {
@@ -13,11 +13,14 @@ const EXTRA = {
   boss: ['gotcha'],
 };
 export const NAMES = Object.keys(EXTRA);
+// optional frames that live with the core sprites
+const HANG = ['hangA', 'hangB'];
 const HEIGHT = { jensen: 2.2, trump: 2.0, elon: 2.05, ace: 1.95, liz: 2.45, boss: 2.35 };
 // frame height relative to the character's standing height
-const REL = { front: 1, cheer: 1.08, shock: 1, facepalm: 1, dizzy: 0.62, stumble: 0.95, fall: 1.02, windup: 1.3, bonk: 1.05, laugh: 1, gotcha: 1.08 };
+const REL = { hangA: 1.18, hangB: 1.1, front: 1, cheer: 1.08, shock: 1, facepalm: 1, dizzy: 0.62, stumble: 0.95, fall: 1.02, windup: 1.3, bonk: 1.05, laugh: 1, gotcha: 1.08 };
 // if a frame is missing, use the next one that exists
 const FALLBACK = {
+  hangA: ['jump'], hangB: ['hangA', 'jump'],
   cheer: ['front', 'jump'], shock: ['front', 'runA'], facepalm: ['front', 'runA'], dizzy: ['jump'], stumble: ['jump'],
   fall: ['jump'], windup: ['front', 'runA'], bonk: ['front', 'runA'], laugh: ['front', 'runA'], gotcha: ['front', 'runA'], front: ['runA'],
 };
@@ -63,6 +66,7 @@ async function spriteChar(name, scene) {
   const extra = await Promise.all([
     ...EXTRA[name].map((f) => load(`assets/anim/${name}-${f}.webp`).then((t) => [f, t], () => null)),
     load(`assets/fronts/${name}.webp`).then((t) => ['front', t], () => null),
+    ...(name === 'liz' || name === 'boss' ? [] : HANG.map((f) => load(`assets/sprites/${name}-${f}.webp`).then((t) => [f, t], () => null))),
   ]);
   const baseH = core[0].image.height;
   const frames = {};
@@ -94,8 +98,10 @@ async function spriteChar(name, scene) {
   };
   show('runA');
   return {
-    name, root, sprite,
+    name, root, sprite, H,
     has: (f) => !!frames[f],
+    // height of the hanging frame: hands are at the top of the sprite
+    hangH: () => frames[resolve('hangA')].h,
     pose(mode, ph, t) {
       let f = mode, bob = 0, squash = 1;
       if (mode === 'run' || mode === 'gavel') {
@@ -104,18 +110,19 @@ async function spriteChar(name, scene) {
         bob = Math.abs(s) * 0.07;
         squash = 1 - Math.abs(Math.cos(ph * 1.3)) * 0.03;
       } else if (mode === 'ride' || mode === 'caught') f = 'jump';
+      else if (mode === 'hang') f = Math.sin(t * 2.4 + ph) > -0.2 ? 'hangA' : 'hangB';
       else if (mode === 'idle') { f = 'front'; bob = Math.abs(Math.sin(t * 2)) * 0.03; }
       else if (mode === 'cheer') { bob = Math.abs(Math.sin(t * 7)) * 0.35; }
       else if (mode === 'laugh') { squash = 1 + Math.sin(t * 16) * 0.025; }
       else if (mode === 'dizzy') { sprite.material.rotation = Math.sin(t * 5) * 0.06; }
       show(f);
-      if (mode !== 'dizzy') sprite.material.rotation = mode === 'stumble' ? Math.sin(t * 30) * 0.05 : 0;
+      if (mode !== 'dizzy') sprite.material.rotation = mode === 'stumble' ? Math.sin(t * 30) * 0.05 : mode === 'hang' ? Math.sin(t * 2.4 + ph) * 0.07 : 0;
       sprite.position.y = bob + (mode === 'ride' ? 0.3 : 0);
       const fr = frames[cur];
       sprite.scale.set(fr.w * (2 - squash), fr.h * squash, 1);
       const p = root.position;
       shadow.position.set(p.x, 0.03, p.z);
-      shadow.visible = p.y > -0.2 && root.visible;
+      shadow.visible = p.y > -0.2 && root.visible && mode !== 'hang';
       shadow.scale.setScalar((H / 2) / (1 + Math.max(0, p.y + bob) * 0.3));
     },
     setFx(kind, t = 0) {

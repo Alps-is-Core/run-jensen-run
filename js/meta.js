@@ -1,5 +1,5 @@
 // Progression and rewards: levels, stars, GPU bank, missions, upgrades,
-// daily streak and mystery chips. Saved in localStorage.
+// mystery chips, power meter, gems and head starts. Saved in localStorage.
 
 const KEY = 'rjr-save-v1';
 const today = () => new Date().toISOString().slice(0, 10);
@@ -46,8 +46,31 @@ export const UPGRADES = {
   deal: { icon: '🤝', name: "Trump's Deal", what: '2x GPUs', base: 9 },
   magnet: { icon: '🧲', name: 'CUDA Magnet', what: 'Pull in every GPU', base: 9 },
   luck: { icon: '🍀', name: 'Lucky Chips', what: 'More golden GPUs, better chips', base: 0 },
+  value: { icon: '💠', name: 'GPU Value', what: 'Red GPUs worth 2, blue GPUs worth 3', base: 0 },
+  score: { icon: '✖️', name: 'Score Boost', what: '+1 score multiplier per level', base: 0 },
 };
 export const UPGRADE_COST = [300, 750, 1600, 3200, 6500];
+
+// ---------- power meter abilities, utilities, gems ----------
+// The power meter fills as you grab GPUs; when full, double-tap (or E) fires the chosen ability.
+export const ABILITIES = {
+  jacket: { icon: '🧥', name: 'Leather Jacket', what: 'Smash through everything', cost: 0 },
+  magnet: { icon: '🧲', name: 'CUDA Magnet', what: 'Pull in every GPU', cost: 0 },
+  deal: { icon: '🤝', name: "Trump's Deal", what: 'Double GPUs', cost: 2500 },
+  rocket: { icon: '🚀', name: "Elon's Rocket", what: 'Fly over everything', cost: 6000 },
+};
+export const METER_UP_COST = [500, 1200, 2600, 5000, 9000];
+export const meterNeed = (save) => Math.round(60 * (1 - 0.1 * save.meterUp)); // GPUs to fill the meter
+export const UTILITIES = {
+  head: { icon: '🚀', name: 'Head Start', what: 'Blast off 1,000 m at the start of a run', cost: 1000 },
+  mega: { icon: '☄️', name: 'Mega Head Start', what: 'Blast off 2,500 m', cost: 2500 },
+  gem: { icon: '💎', name: 'Gem', what: 'Spend gems to save yourself after a crash', cost: 750 },
+};
+// Save Me costs 1, 2, 4, 8... gems within one run
+export const saveMeCost = (n) => 2 ** n;
+// Score multiplier: +1 for every objective completed (and +1 per Score Boost upgrade)
+export const multiplier = (save) => 1 + save.missionsDone + save.up.score;
+export const objectivesToNext = () => 1;
 export const duration = (save, k) => UPGRADES[k].base * (1 + 0.25 * save.up[k]);
 
 // ---------- missions ----------
@@ -62,6 +85,8 @@ const MISSIONS = [
   { type: 'combo', tiers: [2, 3, 4, 5, 5], text: (n) => `Reach a x${n} combo` },
   { type: 'clean', tiers: [300, 700, 1300, 2000, 3000], text: (n) => `Run ${n} m without stumbling` },
   { type: 'turns', tiers: [10, 25, 50, 90, 150], text: (n) => `Make ${n} turns` },
+  { type: 'zips', tiers: [2, 5, 10, 20, 35], text: (n) => `Ride ${n} ziplines` },
+  { type: 'meter', tiers: [2, 5, 10, 20, 35], text: (n) => `Fill the power meter ${n} times` },
 ];
 // "best in one run" missions track a max; the rest add up across runs
 const PER_RUN = new Set(['gpus_run', 'dist_run', 'combo', 'clean']);
@@ -90,7 +115,7 @@ export function rollChip(save) {
   const luck = save.up.luck;
   const r = Math.random() * 100;
   const leg = 2 + luck * 0.8, epic = 10 + luck * 2, rare = 28 + luck * 2;
-  if (r < leg) return { rarity: 'legendary', gpus: rand(900, 1500), power: null };
+  if (r < leg) return { rarity: 'legendary', gpus: rand(900, 1500), power: null, gems: 1 };
   if (r < leg + epic) return { rarity: 'epic', gpus: rand(220, 450), power: pick(['jacket', 'rocket', 'magnet']) };
   if (r < leg + epic + rare) return Math.random() < 0.5
     ? { rarity: 'rare', gpus: rand(70, 140), power: null }
@@ -104,28 +129,17 @@ export function load() {
   try { s = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { s = {}; }
   const save = {
     bank: 0, best: +(localStorage.getItem('rjr-best') || 0), unlocked: 1, stars: {}, runs: 0,
-    up: { jacket: 0, rocket: 0, deal: 0, magnet: 0, luck: 0 },
+    up: { jacket: 0, rocket: 0, deal: 0, magnet: 0, luck: 0, value: 0, score: 0 },
     missions: [], missionTier: {}, missionsDone: 0,
-    streak: 0, lastDay: '', ...s,
+    streak: 0, lastDay: '', gems: 3, ability: 'jacket', abilities: ['jacket', 'magnet'], meterUp: 0, heads: 0, megas: 0,
+    totals: { runs: 0, gpus: 0, dist: 0, zips: 0 }, ...s,
   };
-  save.up = { jacket: 0, rocket: 0, deal: 0, magnet: 0, luck: 0, ...save.up };
+  save.totals = { runs: 0, gpus: 0, dist: 0, zips: 0, ...save.totals };
+  save.up = { jacket: 0, rocket: 0, deal: 0, magnet: 0, luck: 0, value: 0, score: 0, ...save.up };
   while (save.missions.length < 3) save.missions.push(newMission(save, save.missions.map((m) => m.type)));
   return save;
 }
 export function persist(save) { localStorage.setItem(KEY, JSON.stringify(save)); }
-
-// Daily streak: returns { day, gpus } the first time it's called on a new day.
-export function checkDaily(save) {
-  const t = today();
-  if (save.lastDay === t) return null;
-  const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
-  save.streak = save.lastDay === y ? save.streak + 1 : 1;
-  save.lastDay = t;
-  const gpus = 100 * Math.min(save.streak, 7);
-  save.bank += gpus;
-  persist(save);
-  return { day: save.streak, gpus };
-}
 
 // Feed run stats into missions; returns the missions finished just now.
 export function trackMissions(save, stats) {
