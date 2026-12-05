@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { World, HALF, LANE, CABLE_Y, ZIP_Y } from './world.js?v=1796445676';
-import { makeCast } from './cast.js?v=1796445676';
-import { Sfx } from './audio.js?v=1796445676';
-import { Fx } from './fx.js?v=1796445676';
-import * as Meta from './meta.js?v=1796445676';
+import { World, HALF, LANE, CABLE_Y, ZIP_Y } from './world.js?v=1796445923';
+import { makeCast } from './cast.js?v=1796445923';
+import { Sfx } from './audio.js?v=1796445923';
+import { Fx } from './fx.js?v=1796445923';
+import * as Meta from './meta.js?v=1796445923';
 
 const qs = new URLSearchParams(location.search);
 let BOT = qs.has('bot');
@@ -110,7 +110,7 @@ function newGame(showMenu) {
   Object.assign(G, { s: 0, x: 0, lane: 0, y: 0, vy: 0, grounded: true, slideT: 0, D: 0, speed: G.level.base, gpus: 0, points: 0,
     combo: 0, comboT: 0, mult: 1, stumbleT: 0, slowT: 0, introT: 0, bossGap: 40, shake: 0, revives: 0, pending: null, cut: null,
     stumbleAnim: 0, banterT: 10, yawCam: 0, cleanFrom: 0, stats: newStats(), missionShown: new Set(),
-    zip: false, meter: 0, meterFull: false, headUntil: 0, headOffer: 0, gemsRun: 0, turnQ: null });
+    zip: false, meter: 0, meterFull: false, headUntil: 0, headOffer: 0, gemsRun: 0, bumpX: 0 });
   for (const k in G.pw) G.pw[k] = 0;
   G.hist.length = 0;
   for (let d = -40; d <= 0; d += 0.5) G.hist.push({ D: d, cx: 0, cz: -d, rx: 1, rz: 0, x: 0, y: 0, yaw: 0 });
@@ -197,24 +197,25 @@ function banner(title, sub) {
 // ---------- actions ----------
 function childFor(side) { return G.seg.children?.find((c) => c.side === side); }
 
-// Temple Run style turns: once you're past the last lane-blocking obstacle before a
-// junction, a swipe toward the turn is remembered and Jensen turns at the corner,
-// from any lane, coming out in the middle.
-function turnWindow() {
-  const seg = G.seg;
-  if (seg.lastBlock === undefined) seg.lastBlock = seg.obs.reduce((m, o) => (o.type === 'block' ? Math.max(m, o.s1) : m), 0);
-  return G.s > seg.lastBlock + 0.5 && G.s >= seg.L - HALF - 30 && G.s <= seg.L + HALF;
-}
+// Turns and walls, Subway Surfers / Temple Run style: every swipe acts at once.
+// At the corner opening a swipe turns you on the spot. Swipe toward the turn a
+// moment too early and you smack the wall: a stumble, so Liz closes in. Swiping
+// into a wall from an edge lane anywhere does the same.
+const OPEN_GRACE = 1.6;   // metres before the opening that still count as the corner
+const EARLY = 8;          // metres before that where a turn swipe hits the wall
 function steer(side) {
   if (G.state !== 'play') return;
-  const c = !G.zip && turnWindow() && childFor(side);
-  if (c) {
-    if (G.s >= G.seg.L - 1) doTurn(c);
-    else { G.turnQ = side; sfx.lane(); }
-    return;
-  }
-  const nl = Math.max(-1, Math.min(1, G.lane + (side === 'L' ? -1 : 1)));
-  if (nl !== G.lane) { G.lane = nl; sfx.lane(); }
+  const seg = G.seg, c = !G.zip && childFor(side);
+  const open = seg.L - HALF - OPEN_GRACE;
+  if (c && G.s >= open && G.s <= seg.L + HALF) { doTurn(c); return; }
+  const dir = side === 'L' ? -1 : 1;
+  if ((c && !G.zip && G.s >= open - EARLY) || G.lane === dir) { bumpWall(dir); return; }
+  G.lane += dir; sfx.lane();
+}
+function bumpWall(dir) {
+  if (G.pw.jacket > 0 || G.pw.rocket > 0 || G.headUntil > G.D) { G.bumpX = dir * 0.35; sfx.lane(); return; }
+  G.bumpX = dir * 0.9;      // jolt toward the wall, then spring back
+  stumble();
 }
 function doTurn(child) {
   const seg = G.seg;
@@ -226,7 +227,7 @@ function doTurn(child) {
   for (const c of seg.children) if (c !== child) world.dispose(c);
   if (G.prev) world.dispose(G.prev);
   G.prev = seg; G.seg = child;
-  G.turnQ = null;
+  G.bumpX = 0;
   // come out of the corner centred: middle lane, wherever you swiped from
   G.lane = 0;
   world.ensureChildren(child);
@@ -474,6 +475,7 @@ function updatePlay(dt) {
   if (G.D >= L.goal) { startCut('win'); return; }
   if (BOT) bot();
   G.x += (G.lane * LANE - G.x) * Math.min(1, dt * 16);
+  if (G.bumpX) { G.bumpX *= Math.exp(-dt * 9); if (Math.abs(G.bumpX) < 0.01) G.bumpX = 0; }
 
   const seg = G.seg;
   const overGap = seg.gaps.some(([a, b]) => G.s > a + 0.25 && G.s < b - 0.25);
@@ -497,7 +499,6 @@ function updatePlay(dt) {
       G.y = 0; G.vy = 0; G.grounded = true;
     }
   }
-  if (G.turnQ && G.s >= seg.L - 1) { const c = childFor(G.turnQ); if (c) { doTurn(c); return; } G.turnQ = null; }
   if (G.s > seg.L + HALF - 0.25) { G.s = seg.L + HALF - 0.6; die('turn'); return; }
 
   for (const o of seg.obs) {
@@ -593,7 +594,7 @@ function updateCast(dt) {
     return;
   }
   if (G.state === 'cut' || G.state === 'won' || G.state === 'over') return;
-  world.point(G.seg, G.s, G.x, tmp);
+  world.point(G.seg, G.s, G.x + (G.bumpX || 0), tmp);
   jPos.x += (tmp.x - jPos.x) * lerpK(25, dt);
   jPos.z += (tmp.z - jPos.z) * lerpK(25, dt);
   jPos.y = G.y;
