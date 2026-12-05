@@ -1,14 +1,32 @@
 import * as THREE from 'three';
-import { World, HALF, LANE, CABLE_Y, ZIP_Y } from './world.js?v=1796446107';
-import { makeCast } from './cast.js?v=1796446107';
-import { Sfx } from './audio.js?v=1796446107';
-import { Fx } from './fx.js?v=1796446107';
-import * as Meta from './meta.js?v=1796446107';
+import { World, HALF, LANE, CABLE_Y, ZIP_Y } from './world.js?v=1796446395';
+import { makeCast } from './cast.js?v=1796446395';
+import { Sfx } from './audio.js?v=1796446395';
+import { Fx } from './fx.js?v=1796446395';
+import * as Meta from './meta.js?v=1796446395';
 
 const qs = new URLSearchParams(location.search);
 let BOT = qs.has('bot');
 const sfx = new Sfx(qs.has('mute') || localStorage.getItem('rjr-mute') === '1');
 const save = Meta.load();
+
+// ---------- play counter ----------
+// Anonymous counts only (no ids, no personal data), so we know how many people
+// open and play. Read them with tools/stats.sh. Skipped on localhost and for ?bot.
+const COUNT_NS = 'run-jensen-run-alps';
+const COUNT_OFF = BOT || /^(localhost|127\.|\[::1\])/.test(location.hostname) || qs.has('nocount');
+function count(key) {
+  if (COUNT_OFF) return;
+  try { fetch(`https://abacus.jasoncameron.dev/hit/${COUNT_NS}/${key}`, { keepalive: true, mode: 'cors' }).catch(() => {}); } catch { /* offline */ }
+}
+function countOnce(key) {
+  const k = `rjr-counted-${key}`;
+  if (localStorage.getItem(k)) return;
+  localStorage.setItem(k, '1');
+  count(key);
+}
+count('opens');
+countOnce('visitors');
 const $ = (id) => document.getElementById(id);
 const vib = (ms) => { try { navigator.vibrate?.(ms); } catch { /* not supported */ } };
 
@@ -86,7 +104,7 @@ const G = {
   state: 'menu', level: Meta.LEVELS[0], seg: null, prev: null, s: 0, x: 0, lane: 0, y: 0, vy: 0, grounded: true, slideT: 0,
   D: 0, speed: 13, gpus: 0, points: 0, combo: 0, comboT: 0, mult: 1, stumbleT: 0, slowT: 0, introT: 0, bossGap: 40, shake: 0,
   pw: { jacket: 0, rocket: 0, deal: 0, magnet: 0 }, revives: 0, pending: null, cut: null, stumbleAnim: 0, reviveT: 0,
-  hist: [], t: 0, banterT: 9, zip: false, meter: 0, meterFull: false, headUntil: 0, headOffer: 0, scoreMult: 1, gemsRun: 0, lastTap: 0, ph: 0, yawCam: 0, catcher: 'liz', stats: null, cleanFrom: 0, missionShown: new Set(),
+  hist: [], t: 0, banterT: 9, tut: false, tutWait: null, zip: false, meter: 0, meterFull: false, headUntil: 0, headOffer: 0, scoreMult: 1, gemsRun: 0, lastTap: 0, ph: 0, yawCam: 0, catcher: 'liz', stats: null, cleanFrom: 0, missionShown: new Set(),
 };
 const tmp = { x: 0, z: 0 };
 const camPos = new THREE.Vector3(0, 3, 8), camLook = new THREE.Vector3(), jPos = new THREE.Vector3();
@@ -106,7 +124,7 @@ function applyLevel(level) {
 }
 
 function newGame(showMenu) {
-  G.seg = world.reset(); G.prev = null;
+  G.seg = world.reset(G.tut); G.prev = null;
   Object.assign(G, { s: 0, x: 0, lane: 0, y: 0, vy: 0, grounded: true, slideT: 0, D: 0, speed: G.level.base, gpus: 0, points: 0,
     combo: 0, comboT: 0, mult: 1, stumbleT: 0, slowT: 0, introT: 0, bossGap: 40, shake: 0, revives: 0, pending: null, cut: null,
     stumbleAnim: 0, banterT: 10, yawCam: 0, cleanFrom: 0, stats: newStats(), missionShown: new Set(),
@@ -121,16 +139,20 @@ function newGame(showMenu) {
 function startRun(levelN) {
   sfx.unlock();
   applyLevel(levelN ? Meta.LEVELS[levelN - 1] : Meta.ENDLESS);
+  G.tut = (!save.tutorialDone && !BOT) || qs.has('tutorial');
+  G.tutWait = null; hideTut();
   newGame(false);
+  count('plays'); countOnce('players');
   G.introT = 3; G.bossGap = 5;
   G.catcher = G.level.chasers[0];
   G.scoreMult = Meta.multiplier(save);
-  G.headOffer = save.heads + save.megas > 0 ? 4.5 : 0;
+  G.headOffer = !G.tut && save.heads + save.megas > 0 ? 4.5 : 0;
   hideOverlays();
   ui.hud.hidden = false;
   ui.levelBar.hidden = !levelN;
   ui.levelName.textContent = levelN ? `Level ${levelN} · ${G.level.name}` : 'Endless';
   banner(levelN ? `LEVEL ${levelN}` : 'ENDLESS', levelN ? G.level.name : 'How far can you go?');
+  if (G.tut) { G.banterT = 60; say('ace', 'First run? Follow my lead, Jensen!'); return; }
   say('jensen', 'The more you buy, the more you save!');
   setTimeout(() => G.state === 'play' && chaserLine(), 1800);
 }
@@ -194,6 +216,47 @@ function banner(title, sub) {
   ui.banner.classList.remove('show'); void ui.banner.offsetWidth; ui.banner.classList.add('show');
 }
 
+// ---------- first-run tutorial ----------
+// The run freezes in front of each move until the player does it, like Temple Run's first run.
+const TOUCH = matchMedia('(hover: none)').matches;
+const TUT = {
+  jump: ['⬆️', TOUCH ? 'Swipe UP to jump' : 'Press ↑ (or Space) to jump', 'tut-up'],
+  slide: ['⬇️', TOUCH ? 'Swipe DOWN to slide' : 'Press ↓ to slide', 'tut-down'],
+  lane: ['➡️', TOUCH ? 'Swipe RIGHT to change lanes' : 'Press → to change lanes', 'tut-right'],
+  turnL: ['↩️', TOUCH ? 'Swipe LEFT to turn' : 'Press ← to turn', 'tut-left'],
+  turnR: ['↪️', TOUCH ? 'Swipe RIGHT to turn' : 'Press → to turn', 'tut-right'],
+  meter: ['⚡', TOUCH ? 'Power meter full! DOUBLE-TAP to use it' : 'Power meter full! Press E to use it', 'tut-tap'],
+};
+function showTut(key) {
+  const [icon, text, cls] = TUT[key];
+  const el = $('tut');
+  el.className = cls; el.querySelector('i').textContent = icon; el.querySelector('b').textContent = text;
+  el.hidden = false;
+}
+function hideTut() { $('tut').hidden = true; }
+function tutAsk(step) { G.tutWait = step; showTut(step === 'turn' ? (G.seg.children.some((c) => c.side === 'L') ? 'turnL' : 'turnR') : step); sfx.tick(); }
+function tutDone(step) {
+  if (G.tutWait !== step) return;
+  G.tutWait = null; hideTut(); sfx.coin(); vib(15);
+  if (step === 'meter') { save.meterTaught = true; Meta.persist(save); }
+  if (step === 'turn') {
+    G.tut = false; save.tutorialDone = true; Meta.persist(save); count('tutorials');
+    notice("✓ You're ready! Grab GPUs and outrun Liz", '#9cff2e');
+    G.banterT = 6; G.introT = 0;
+  }
+}
+// called every frame of a tutorial run: stop in front of the next move
+function tutCheck() {
+  const seg = G.seg;
+  if (G.tutWait) return;
+  for (const o of seg.obs) {
+    if (!o.tut || o.asked) continue;
+    const trig = o.tut === 'jump' ? G.speed * 0.28 : o.tut === 'slide' ? G.speed * 0.2 + 0.6 : 6;
+    if (o.s0 - G.s <= trig) { o.asked = true; tutAsk(o.tut); return; }
+  }
+  if (seg.first && seg.children && !seg.turnAsked && G.s >= seg.L - HALF - 0.6) { seg.turnAsked = true; tutAsk('turn'); }
+}
+
 // ---------- actions ----------
 function childFor(side) { return G.seg.children?.find((c) => c.side === side); }
 
@@ -201,10 +264,13 @@ function childFor(side) { return G.seg.children?.find((c) => c.side === side); }
 // At the corner opening a swipe turns you on the spot. Swipe toward the turn a
 // moment too early and you smack the wall: a stumble, so Liz closes in. Swiping
 // into a wall from an edge lane anywhere does the same.
-const OPEN_GRACE = 1.6;   // metres before the opening that still count as the corner
-const EARLY = 8;          // metres before that where a turn swipe hits the wall
+const OPEN_GRACE = 5;     // metres before the opening that still count as the corner (forgiving)
+const EARLY = 6;          // metres before that where a turn swipe hits the wall
 function steer(side) {
   if (G.state !== 'play') return;
+  if (G.tutWait && G.tutWait !== 'turn' && G.tutWait !== 'lane') return;
+  if (G.tutWait === 'lane') { if (side !== 'R') return; G.lane = 1; sfx.lane(); tutDone('lane'); return; }
+  if (G.tutWait === 'turn' && !childFor(side)) return;
   const seg = G.seg, c = !G.zip && childFor(side);
   const open = seg.L - HALF - OPEN_GRACE;
   if (c && G.s >= open && G.s <= seg.L + HALF) { doTurn(c); return; }
@@ -213,6 +279,7 @@ function steer(side) {
   G.lane += dir; sfx.lane();
 }
 function bumpWall(dir) {
+  if (G.tut) { G.bumpX = dir * 0.35; return; }
   if (G.pw.jacket > 0 || G.pw.rocket > 0 || G.headUntil > G.D) { G.bumpX = dir * 0.35; sfx.lane(); return; }
   G.bumpX = dir * 0.9;      // jolt toward the wall, then spring back
   stumble();
@@ -227,6 +294,7 @@ function doTurn(child) {
   for (const c of seg.children) if (c !== child) world.dispose(c);
   if (G.prev) world.dispose(G.prev);
   G.prev = seg; G.seg = child;
+  tutDone('turn');
   G.bumpX = 0;
   // come out of the corner centred: middle lane, wherever you swiped from
   G.lane = 0;
@@ -236,10 +304,13 @@ function doTurn(child) {
 }
 function jump() {
   if (G.state !== 'play' || G.pw.rocket > 0 || G.zip) return;
-  if (G.grounded) { G.vy = JUMP_V; G.grounded = false; G.slideT = 0; G.stats.jumps++; sfx.jump(); }
+  if (G.tutWait && G.tutWait !== 'jump') return;
+  if (G.grounded) { G.vy = JUMP_V; G.grounded = false; G.slideT = 0; G.stats.jumps++; sfx.jump(); tutDone('jump'); }
 }
 function slide() {
   if (G.state !== 'play' || G.pw.rocket > 0 || G.zip) return;
+  if (G.tutWait && G.tutWait !== 'slide') return;
+  tutDone('slide');
   if (!G.grounded) G.vy = Math.min(G.vy, -16);
   if (G.slideT <= 0) { sfx.slide(); G.stats.slides++; }
   G.slideT = 0.75;
@@ -278,6 +349,7 @@ function addGpus(n, gold, wx, wy, wz) {
     G.meter = Math.min(1, G.meter + 1 / Meta.meterNeed(save));
     if (G.meter >= 1) {
       G.meterFull = true; G.stats.meter++;
+      if (!save.meterTaught && !BOT) { tutAsk('meter'); return; }
       notice(`${Meta.ABILITIES[save.ability].icon} Power ready · double-tap`, '#19d3ff');
       sfx.chip('epic'); vib(30);
     }
@@ -319,6 +391,7 @@ function openChip(wx, wz) {
 
 function useMeter() {
   if (G.state !== 'play' || !G.meterFull) return;
+  tutDone('meter');
   G.meterFull = false; G.meter = 0;
   givePower(save.ability);
   fx.burst(jPos.x, 1.4, jPos.z, 30, { color: ['#19d3ff', '#ffffff'], speed: 5, up: 2, upVar: 3, life: 0.7, size: 0.4, g: -4 });
@@ -512,7 +585,7 @@ function updatePlay(dt) {
       if (p.jacket > 0 || p.rocket > 0) {
         sfx.smash(); G.shake = 0.25;
         fx.burst(jPos.x, 1, jPos.z, 18, { tex: 'square', color: ['#555', '#888', '#ff3b3b'], speed: 5, up: 3, g: -14, life: 0.8, size: 0.25 });
-      } else { stumble(); if (G.state !== 'play') return; }
+      } else if (!G.tut) { stumble(); if (G.state !== 'play') return; }
     }
   }
   const mag = p.magnet > 0 || p.rocket > 0;
@@ -678,7 +751,8 @@ function updateCamera(dt) {
 
 function update(dt) {
   G.t += dt;
-  if (G.state === 'play') { updatePlay(dt); if (G.state === 'play') pushHistory(); }
+  if (G.state === 'play' && G.tutWait) { /* frozen until the player does the move */ }
+  else if (G.state === 'play') { updatePlay(dt); if (G.state === 'play') { pushHistory(); if (G.tut) tutCheck(); } }
   else if (G.state === 'cut') updateCut(dt);
   else if (G.state === 'revive') {
     G.reviveT -= dt;
@@ -984,7 +1058,7 @@ canvas.addEventListener('touchend', () => {
   // a quick tap (no swipe) also jumps: easier than swiping up on small phones
   if (touch && !touch.done && performance.now() - touch.at < 250 && G.state === 'play') {
     const now = performance.now();
-    if (G.meterFull && now - G.lastTap < 320) useMeter(); else jump();
+    if (G.tutWait === 'meter' || (G.meterFull && now - G.lastTap < 320)) useMeter(); else jump();
     G.lastTap = now;
   }
   touch = null;
@@ -1052,5 +1126,6 @@ window.__sim = (sec) => { for (let i = 0; i < sec * 60; i++) { if (G.state === '
 window.__bot = (on = true) => { BOT = on; };
 window.__start = startRun;
 window.__sheet = openSheet;
+window.__tut = () => G.tutWait;
 window.__die = (r) => { if (r === 'caught') { G.stumbleT = 1; stumble(); } else die(r); };
 document.body.classList.add('ready');

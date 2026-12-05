@@ -1,7 +1,7 @@
 // The six characters as camera-facing sprites drawn with ChatGPT.
 // Each has: root (Object3D), pose(mode, phase, t), setFx(kind, t), has(frame).
 import * as THREE from 'three';
-import { Builder, MAT, canvasTex } from './builder.js?v=1796446107';
+import { Builder, MAT, canvasTex } from './builder.js?v=1796446395';
 
 const CORE = ['runA', 'runB', 'jump', 'slide'];
 const EXTRA = {

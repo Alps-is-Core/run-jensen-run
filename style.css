@@ -224,6 +224,20 @@ kbd { display: inline-block; border: 1px solid rgba(255,255,255,.4); border-radi
   background: rgba(0,0,0,.62); border-radius: 999px; padding: 4px 14px; font-weight: 800; font-size: 13px; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; z-index: 21; }
 #notice.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* first-run tutorial hint */
+#tut { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; text-align: center; }
+#tut i { font-style: normal; font-size: clamp(54px, 15vw, 84px); filter: drop-shadow(0 4px 10px rgba(0,0,0,.6)); }
+#tut b { font-size: clamp(20px, 5.6vw, 30px); font-weight: 950; background: rgba(0,0,0,.7); padding: 8px 18px; border-radius: 14px; text-shadow: 0 2px 0 #000; max-width: 90vw; }
+#tut.tut-up i { animation: tutUp 1s ease-in-out infinite; }
+#tut.tut-down i { animation: tutDown 1s ease-in-out infinite; }
+#tut.tut-left i { animation: tutLeft 1s ease-in-out infinite; }
+#tut.tut-right i { animation: tutRight 1s ease-in-out infinite; }
+#tut.tut-tap i { animation: pulse3 .4s ease-in-out infinite alternate; }
+@keyframes tutUp { 0% { transform: translateY(30px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(-40px); opacity: 0; } }
+@keyframes tutDown { 0% { transform: translateY(-30px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(40px); opacity: 0; } }
+@keyframes tutLeft { 0% { transform: translateX(40px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateX(-50px); opacity: 0; } }
+@keyframes tutRight { 0% { transform: translateX(-40px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateX(50px); opacity: 0; } }
+
 /* phones */
 @media (max-width: 560px) {
   .roster { grid-template-columns: repeat(6, 1fr); gap: 4px; }

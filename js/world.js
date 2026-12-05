@@ -1,7 +1,7 @@
 // Endless data-center track: straight segments that end in a left, right or
 // T junction. Each segment is built once into a few merged meshes.
 import * as THREE from 'three';
-import { Builder, MAT, canvasTex } from './builder.js?v=1796446107';
+import { Builder, MAT, canvasTex } from './builder.js?v=1796446395';
 
 export const W = 7, HALF = 3.5, LANE = 2.1;
 export const CABLE_Y = 5.3;   // zipline cable height
@@ -125,7 +125,8 @@ export class World {
 
   setTheme(th) { Object.assign(this.theme, th); }
 
-  reset() {
+  reset(tutorial = false) {
+    this.tutorial = tutorial;
     for (const s of [...this.segments]) this.dispose(s);
     this.lastPowerD = 0; this.lastChipD = 120 + Math.random() * 200; this.lastZipD = 0; this.lastGemD = 300 + Math.random() * 500;
     const first = this.make(0, 0, 0, 0, true);
@@ -138,7 +139,7 @@ export class World {
     // now and then a zipline carries the whole team over a chasm
     const zip = !first && D0 > 220 && D0 - this.lastZipD > 450 && Math.random() < 0.45;
     if (zip) this.lastZipD = D0;
-    const L = first ? 95 : zip ? Math.round(rand(88, 104)) : Math.round(rand(55, 92));
+    const L = first ? (this.tutorial ? 112 : 95) : zip ? Math.round(rand(88, 104)) : Math.round(rand(55, 92));
     const seg = {
       dir, theta: THETA[dir], d: { x: dx, z: dz }, r: { x: -dz, z: dx }, S: { x: sx, z: sz },
       L, D0, first, zip: zip ? { s0: 18, s1: L - HALF - 15 } : null,
@@ -172,6 +173,17 @@ export class World {
   // ---------- content ----------
   fill(seg) {
     const L = seg.L;
+    if (seg.first && this.tutorial) {
+      // first run ever: one of each move, in order, with GPUs to show the way
+      this.coinLine(seg, 8, 0.9, 0, 10, 2);
+      seg.obs.push({ type: 'low', s0: 42, s1: 42.6, tut: 'jump' });
+      this.coinArc(seg, 42.3, 0);
+      seg.obs.push({ type: 'high', s0: 60, s1: 60.5, text: 'RED TAPE', tut: 'slide' });
+      this.coinLine(seg, 54, 0.55, 0, 5, 2);
+      seg.obs.push({ type: 'block', s0: 80, s1: 80.9, lanes: [-1, 0], tut: 'lane' });
+      this.coinLine(seg, 72, 0.9, 1, 8, 2);
+      return;
+    }
     let s = seg.first ? 42 : 17;
     const end = L - HALF - 13;
     if (seg.zip) {

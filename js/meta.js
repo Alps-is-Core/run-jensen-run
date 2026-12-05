@@ -135,6 +135,8 @@ export function load() {
     totals: { runs: 0, gpus: 0, dist: 0, zips: 0 }, ...s,
   };
   save.totals = { runs: 0, gpus: 0, dist: 0, zips: 0, ...save.totals };
+  // people who already played before the tutorial existed don't need it
+  if (save.tutorialDone === undefined) save.tutorialDone = save.runs > 0;
   save.up = { jacket: 0, rocket: 0, deal: 0, magnet: 0, luck: 0, value: 0, score: 0, ...save.up };
   while (save.missions.length < 3) save.missions.push(newMission(save, save.missions.map((m) => m.type)));
   return save;
